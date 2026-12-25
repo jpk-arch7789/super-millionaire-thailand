@@ -5,11 +5,14 @@ import {
   Handshake,
   Landmark,
   LogOut,
+  Maximize2,
   ScrollText,
   Smile,
   Sparkles,
   Volume2,
   VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import {
@@ -56,6 +59,7 @@ export const GameHUD: React.FC = () => {
     respondTrade,
     sendReaction,
     toggleCameraMode,
+    triggerCameraCommand,
     toggleMute,
     leaveGame,
   } = useGameStore();
@@ -201,6 +205,31 @@ export const GameHUD: React.FC = () => {
             {toast.emoji} {toast.text}
           </div>
         )}
+      </div>
+
+      {/* Floating One-Thumb 3D Zoom & Reset Controls */}
+      <div className="pointer-events-auto fixed right-2.5 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 bg-slate-900/75 backdrop-blur-md border border-white/15 p-1.5 rounded-2xl shadow-xl">
+        <button
+          onClick={() => triggerCameraCommand('zoom_in')}
+          title="ซูมเข้า"
+          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 active:scale-90 text-white flex items-center justify-center transition"
+        >
+          <ZoomIn className="w-4 h-4 text-amber-300" />
+        </button>
+        <button
+          onClick={() => triggerCameraCommand('zoom_out')}
+          title="ซูมออก"
+          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 active:scale-90 text-white flex items-center justify-center transition"
+        >
+          <ZoomOut className="w-4 h-4 text-amber-300" />
+        </button>
+        <button
+          onClick={() => triggerCameraCommand('reset')}
+          title="ดูทั้งกระดาน"
+          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 active:scale-90 text-white flex items-center justify-center transition"
+        >
+          <Maximize2 className="w-4 h-4 text-emerald-300" />
+        </button>
       </div>
 
       {/* Floating Reaction Bubbles */}

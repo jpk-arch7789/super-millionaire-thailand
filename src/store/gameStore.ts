@@ -72,6 +72,7 @@ export interface GameState {
 
   // Camera & UI
   cameraMode: 'follow' | 'overview';
+  cameraCommand: { type: 'zoom_in' | 'zoom_out' | 'reset'; seq: number };
   muted: boolean;
 
   // Actions
@@ -108,6 +109,7 @@ export interface GameState {
 
   setSelectedTileId: (tileId: number | null) => void;
   toggleCameraMode: () => void;
+  triggerCameraCommand: (type: 'zoom_in' | 'zoom_out' | 'reset') => void;
   toggleMute: () => void;
 
   // Helpers
@@ -475,7 +477,8 @@ export const useGameStore = create<GameState>((set, get) => {
     reactions: [],
     toast: null,
 
-    cameraMode: 'follow',
+    cameraMode: 'overview',
+    cameraCommand: { type: 'reset', seq: 0 },
     muted: false,
 
     setRules: (partial) => set((s) => ({ rules: { ...s.rules, ...partial } })),
@@ -1293,6 +1296,8 @@ export const useGameStore = create<GameState>((set, get) => {
 
     setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
     toggleCameraMode: () => set((s) => ({ cameraMode: s.cameraMode === 'follow' ? 'overview' : 'follow' })),
+    triggerCameraCommand: (type) =>
+      set((s) => ({ cameraCommand: { type, seq: s.cameraCommand.seq + 1 } })),
     toggleMute: () => {
       const next = !get().muted;
       sound.muted = next;

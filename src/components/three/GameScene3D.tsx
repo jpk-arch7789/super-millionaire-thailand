@@ -1,5 +1,5 @@
-import React, { Suspense, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import React, { Suspense, useEffect, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -9,32 +9,105 @@ import { Board3D } from './Board3D';
 import { Dice3D } from './Dice3D';
 import { Tokens3D } from './Tokens3D';
 
-const CameraRig: React.FC<{ controlsRef: React.RefObject<OrbitControlsImpl | null> }> = ({ controlsRef }) => {
+const CameraRig: React.FC<{
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  userInteractingRef: React.MutableRefObject<boolean>;
+}> = ({ controlsRef, userInteractingRef }) => {
+  const { camera, size } = useThree();
   const cameraMode = useGameStore((s) => s.cameraMode);
+  const cameraCommand = useGameStore((s) => s.cameraCommand);
   const phase = useGameStore((s) => s.phase);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
 
-  const desiredTarget = useRef(new THREE.Vector3(0, 0, 0));
+  const desiredTarget = useRef<THREE.Vector3 | null>(null);
+  const desiredCamPos = useRef<THREE.Vector3 | null>(null);
 
-  useFrame((state, delta) => {
+  const isPortrait = size.height > size.width;
+  const overviewPos = isPortrait ? new THREE.Vector3(0, 21.5, 16.5) : new THREE.Vector3(0, 15.5, 13.5);
+
+  // Set initial comfortable overview distance for portrait/landscape
+  useEffect(() => {
+    camera.position.copy(overviewPos);
+    if (controlsRef.current) {
+      controlsRef.current.target.set(0, 0, 0);
+      controlsRef.current.update();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPortrait]);
+
+  // Handle explicit zoom_in / zoom_out / reset button commands
+  useEffect(() => {
+    if (cameraCommand.seq === 0) return;
     const controls = controlsRef.current;
     if (!controls) return;
 
-    const activePlayer = players[currentPlayerIndex];
-
-    if (phase === 'rolling') {
-      // Focus smoothly on the center 3D dice tray while rolling!
-      desiredTarget.current.set(0, 0.4, 0);
-      state.camera.position.lerp(new THREE.Vector3(0, 9.5, 7.2), Math.min(1, delta * 3.5));
-    } else if (cameraMode === 'follow' && activePlayer) {
-      const tr = getTileTransform(activePlayer.position);
-      desiredTarget.current.set(tr.x * 0.55, 0.2, tr.z * 0.55);
-    } else {
-      desiredTarget.current.set(0, 0, 0);
+    if (cameraCommand.type === 'reset') {
+      desiredTarget.current = new THREE.Vector3(0, 0, 0);
+      desiredCamPos.current = overviewPos.clone();
+      return;
     }
 
-    controls.target.lerp(desiredTarget.current, Math.min(1, delta * 3.2));
+    const offset = camera.position.clone().sub(controls.target);
+    const currentDist = offset.length();
+    const factor = cameraCommand.type === 'zoom_in' ? 0.72 : 1.35;
+    const nextDist = Math.min(34, Math.max(4.5, currentDist * factor));
+    offset.setLength(nextDist);
+    desiredCamPos.current = controls.target.clone().add(offset);
+    desiredTarget.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraCommand.seq]);
+
+  // Gently glide to active player when cameraMode === 'follow' and position changes
+  const activePos = players[currentPlayerIndex]?.position ?? 0;
+  useEffect(() => {
+    if (userInteractingRef.current) return;
+    if (cameraMode === 'follow' && phase !== 'rolling') {
+      const tr = getTileTransform(activePos);
+      desiredTarget.current = new THREE.Vector3(tr.x * 0.65, 0.2, tr.z * 0.65);
+    } else if (cameraMode === 'overview' && phase !== 'rolling') {
+      desiredTarget.current = new THREE.Vector3(0, 0, 0);
+      desiredCamPos.current = overviewPos.clone();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraMode, activePos, currentPlayerIndex]);
+
+  // Focus gently on the dice tray while rolling
+  useEffect(() => {
+    if (phase === 'rolling' && !userInteractingRef.current) {
+      desiredTarget.current = new THREE.Vector3(0, 0.4, 0);
+      desiredCamPos.current = isPortrait ? new THREE.Vector3(0, 12.5, 9.5) : new THREE.Vector3(0, 10.0, 7.8);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  useFrame((_, delta) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    // Immediately yield control when the user touches, pinches, or drags!
+    if (userInteractingRef.current) {
+      desiredTarget.current = null;
+      desiredCamPos.current = null;
+      return;
+    }
+
+    const lerpAmt = Math.min(1, delta * 5.5);
+
+    if (desiredTarget.current) {
+      controls.target.lerp(desiredTarget.current, lerpAmt);
+      if (controls.target.distanceTo(desiredTarget.current) < 0.05) {
+        desiredTarget.current = null;
+      }
+    }
+
+    if (desiredCamPos.current) {
+      camera.position.lerp(desiredCamPos.current, lerpAmt);
+      if (camera.position.distanceTo(desiredCamPos.current) < 0.08) {
+        desiredCamPos.current = null;
+      }
+    }
+
     controls.update();
   });
 
@@ -43,24 +116,25 @@ const CameraRig: React.FC<{ controlsRef: React.RefObject<OrbitControlsImpl | nul
 
 export const GameScene3D: React.FC = () => {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const userInteractingRef = useRef(false);
 
   return (
-    <div className="w-full h-full relative">
+    <div className="w-full h-full relative touch-none">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0, 14.5, 13.5], fov: 42, near: 0.1, far: 100 }}
+        camera={{ position: [0, 19, 15], fov: 44, near: 0.1, far: 120 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
-        <color attach="background" args={['#0F172A']} />
-        <fog attach="fog" args={['#0F172A', 26, 48]} />
+        <color attach="background" args={['#132238']} />
+        <fog attach="fog" args={['#132238', 34, 64]} />
 
         {/* Soft cute warm lighting */}
-        <ambientLight intensity={0.68} />
-        <hemisphereLight args={['#FFFBEB', '#334155', 0.6]} />
+        <ambientLight intensity={0.75} />
+        <hemisphereLight args={['#FFFBEB', '#334155', 0.65]} />
         <directionalLight
           position={[10, 18, 12]}
-          intensity={1.25}
+          intensity={1.3}
           castShadow
           shadow-mapSize={[1024, 1024]}
           shadow-camera-left={-10}
@@ -73,19 +147,36 @@ export const GameScene3D: React.FC = () => {
           <Board3D />
           <Tokens3D />
           <Dice3D />
-          <ContactShadows position={[0, 0.25, 0]} opacity={0.3} scale={14} blur={1.8} far={3} />
+          <ContactShadows position={[0, 0.25, 0]} opacity={0.28} scale={14} blur={1.8} far={3} />
         </Suspense>
 
         <OrbitControls
           ref={controlsRef}
+          makeDefault
           enableDamping
-          dampingFactor={0.08}
-          minDistance={6.5}
-          maxDistance={24}
-          maxPolarAngle={Math.PI / 2.25}
-          minPolarAngle={0.35}
+          dampingFactor={0.09}
+          enableZoom
+          zoomSpeed={1.6}
+          enablePan
+          panSpeed={1.25}
+          screenSpacePanning={false}
+          rotateSpeed={0.85}
+          minDistance={4.2}
+          maxDistance={34}
+          maxPolarAngle={Math.PI / 2.15}
+          minPolarAngle={0.18}
+          touches={{
+            ONE: THREE.TOUCH.ROTATE,
+            TWO: THREE.TOUCH.DOLLY_PAN,
+          }}
+          onStart={() => {
+            userInteractingRef.current = true;
+          }}
+          onEnd={() => {
+            userInteractingRef.current = false;
+          }}
         />
-        <CameraRig controlsRef={controlsRef} />
+        <CameraRig controlsRef={controlsRef} userInteractingRef={userInteractingRef} />
       </Canvas>
     </div>
   );
