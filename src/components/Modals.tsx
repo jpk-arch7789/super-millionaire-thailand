@@ -10,6 +10,8 @@ export const PurchaseModal: React.FC = () => {
   const pendingPurchase = useGameStore((s) => s.pendingPurchase);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const buyProperty = useGameStore((s) => s.buyProperty);
   const skipPurchase = useGameStore((s) => s.skipPurchase);
 
@@ -17,6 +19,8 @@ export const PurchaseModal: React.FC = () => {
   const tile = BOARD_TILES[pendingPurchase.tileId];
   const player = players[currentPlayerIndex];
   if (!tile || !player || player.isAI) return null;
+  // In online mode, ONLY the player whose turn it is can see & click the purchase modal!
+  if (playMode === 'online' && player.id !== myPlayerId) return null;
 
   const canAfford = player.cash >= pendingPurchase.price;
 
@@ -78,12 +82,15 @@ export const EventCardModal: React.FC = () => {
   const activeCard = useGameStore((s) => s.activeCard);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const dismissCard = useGameStore((s) => s.dismissCard);
 
   if (!activeCard) return null;
   const player = players[currentPlayerIndex];
   if (player?.isAI) return null;
 
+  const canDismiss = playMode === 'local' || player?.id === myPlayerId;
   const isTreasure = activeCard.deck === 'treasure';
 
   return (
@@ -101,12 +108,18 @@ export const EventCardModal: React.FC = () => {
         <div className="text-6xl my-3 animate-bounce">{activeCard.emoji}</div>
         <h3 className="text-xl font-extrabold text-slate-900">{activeCard.title}</h3>
         <p className="text-sm text-slate-700 mt-2 leading-relaxed">{activeCard.description}</p>
-        <button
-          onClick={dismissCard}
-          className="mt-5 w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-lg active:scale-95"
-        >
-          รับทราบ!
-        </button>
+        {canDismiss ? (
+          <button
+            onClick={dismissCard}
+            className="mt-5 w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-lg active:scale-95"
+          >
+            รับทราบ!
+          </button>
+        ) : (
+          <div className="mt-5 w-full py-2.5 rounded-2xl bg-slate-900/15 text-slate-700 font-bold text-xs">
+            รอ {player?.name} กดรับทราบ...
+          </div>
+        )}
       </div>
     </div>
   );
@@ -118,6 +131,8 @@ export const TileDeedModal: React.FC = () => {
   const properties = useGameStore((s) => s.properties);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const buildHouse = useGameStore((s) => s.buildHouse);
   const sellHouse = useGameStore((s) => s.sellHouse);
   const mortgageProperty = useGameStore((s) => s.mortgageProperty);
@@ -130,7 +145,8 @@ export const TileDeedModal: React.FC = () => {
   const prop = properties[selectedTileId];
   const currentPlayer = players[currentPlayerIndex];
   const owner = prop?.ownerId ? players.find((p) => p.id === prop.ownerId) : null;
-  const isMyTile = Boolean(currentPlayer && prop?.ownerId === currentPlayer.id && !currentPlayer.isAI);
+  const isMyTurn = Boolean(currentPlayer && !currentPlayer.isAI && (playMode === 'local' || currentPlayer.id === myPlayerId));
+  const isMyTile = Boolean(isMyTurn && prop?.ownerId === currentPlayer?.id);
   const hasMonopoly = Boolean(isMyTile && tile.colorGroup && ownsFullGroup(currentPlayer.id, tile.colorGroup));
   const buildCost = currentPlayer ? getBuildCost(tile.id, currentPlayer.id) : tile.houseCost || 0;
 
@@ -232,6 +248,8 @@ export const TileDeedModal: React.FC = () => {
 export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const getPlayerNetWorth = useGameStore((s) => s.getPlayerNetWorth);
   const getMaxLoanAmount = useGameStore((s) => s.getMaxLoanAmount);
   const takeBankLoan = useGameStore((s) => s.takeBankLoan);
@@ -239,8 +257,10 @@ export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
   const declareBankruptcy = useGameStore((s) => s.declareBankruptcy);
 
   if (!open) return null;
-  const player = players[currentPlayerIndex];
+  const activePlayer = players[currentPlayerIndex];
+  const player = playMode === 'online' ? players.find((p) => p.id === myPlayerId) || activePlayer : activePlayer;
   if (!player) return null;
+  const canAct = Boolean(!player.isAI && (playMode === 'local' || activePlayer?.id === myPlayerId));
 
   const netWorth = getPlayerNetWorth(player.id);
   const maxLoan = getMaxLoanAmount(player.id);
@@ -289,7 +309,7 @@ export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
               <button
                 key={amt}
                 onClick={() => takeBankLoan(amt)}
-                disabled={remainingCredit < amt || player.isAI}
+                disabled={remainingCredit < amt || !canAct}
                 className="py-2.5 rounded-xl bg-indigo-600 disabled:opacity-35 text-white font-bold text-xs"
               >
                 กู้ +{amt / 1000}K
@@ -304,14 +324,14 @@ export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => repayBankLoan(10000)}
-                disabled={player.cash < 10000}
+                disabled={player.cash < 10000 || !canAct}
                 className="py-2 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold text-xs"
               >
                 โปะหนี้ 10,000฿
               </button>
               <button
                 onClick={() => repayBankLoan(player.loan)}
-                disabled={player.cash < player.loan}
+                disabled={player.cash < player.loan || !canAct}
                 className="py-2 rounded-xl bg-emerald-800 disabled:opacity-40 text-white font-bold text-xs"
               >
                 ปิดหนี้ทั้งหมด ({fmt(player.loan)})
@@ -320,7 +340,7 @@ export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
           </div>
         )}
 
-        {player.cash < 0 && !player.isAI && (
+        {player.cash < 0 && canAct && (
           <button
             onClick={() => {
               declareBankruptcy();
@@ -339,11 +359,16 @@ export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
 export const DeedsWalletModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const properties = useGameStore((s) => s.properties);
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId);
 
   if (!open) return null;
-  const player = players[currentPlayerIndex];
+  const player =
+    playMode === 'online'
+      ? players.find((p) => p.id === myPlayerId) || players[currentPlayerIndex]
+      : players[currentPlayerIndex];
   if (!player) return null;
 
   const myTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === player.id);
@@ -404,9 +429,14 @@ export const DeedsWalletModal: React.FC<{ open: boolean; onClose: () => void }> 
 export const TreasuresModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
 
   if (!open) return null;
-  const player = players[currentPlayerIndex];
+  const player =
+    playMode === 'online'
+      ? players.find((p) => p.id === myPlayerId) || players[currentPlayerIndex]
+      : players[currentPlayerIndex];
   if (!player) return null;
 
   return (
@@ -459,11 +489,16 @@ export const TreasuresModal: React.FC<{ open: boolean; onClose: () => void }> = 
 export const TradeModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const properties = useGameStore((s) => s.properties);
   const proposeTrade = useGameStore((s) => s.proposeTrade);
   const respondTrade = useGameStore((s) => s.respondTrade);
 
-  const currentPlayer = players[currentPlayerIndex];
+  const currentPlayer =
+    playMode === 'online'
+      ? players.find((p) => p.id === myPlayerId) || players[currentPlayerIndex]
+      : players[currentPlayerIndex];
   const others = players.filter((p) => p.id !== currentPlayer?.id && !p.bankrupt);
 
   const [targetId, setTargetId] = useState(others[0]?.id || '');

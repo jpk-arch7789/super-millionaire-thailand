@@ -218,8 +218,8 @@ export const GameHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Incoming Trade Notification */}
-      {pendingTrade && (
+      {/* Incoming Trade Notification (only shown to recipient in online mode) */}
+      {pendingTrade && (playMode === 'local' || pendingTrade.toPlayerId === myPlayerId) && (
         <div className="fixed top-28 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-sm bg-white text-slate-900 rounded-2xl p-4 shadow-2xl border-2 border-blue-400 space-y-2">
           <div className="font-extrabold text-sm">🤝 มีข้อเสนอแลกเปลี่ยนใหม่!</div>
           <p className="text-xs text-slate-600">

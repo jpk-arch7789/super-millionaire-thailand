@@ -152,6 +152,13 @@ export const useGameStore = create<GameState>((set, get) => {
     }));
   };
 
+  const isLocalOrMyTurn = (): boolean => {
+    const s = get();
+    if (s.playMode === 'local') return true;
+    const active = s.players[s.currentPlayerIndex];
+    return Boolean(active && active.id === s.myPlayerId);
+  };
+
   const broadcastSync = () => {
     const s = get();
     if (s.playMode === 'online' && s.roomCode) {
@@ -693,6 +700,7 @@ export const useGameStore = create<GameState>((set, get) => {
     triggerDiceRoll: (power = 1) => {
       const s = get();
       if (s.phase !== 'idle') return;
+      if (!isLocalOrMyTurn()) return;
       const clampedPower = Math.min(1.6, Math.max(0.6, power));
       set({ phase: 'rolling', rollTrigger: s.rollTrigger + 1, rollPower: clampedPower });
       sound.vibrate(30);
@@ -708,6 +716,8 @@ export const useGameStore = create<GameState>((set, get) => {
     onDiceSettled: (d1, d2) => {
       const s = get();
       if (s.phase !== 'rolling') return;
+      // In online mode, only the active player's client computes movement & broadcasts authoritative state
+      if (!isLocalOrMyTurn()) return;
       const player = s.players[s.currentPlayerIndex];
       if (!player) return;
 
@@ -782,6 +792,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     buyProperty: (tileId) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
@@ -808,6 +819,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     skipPurchase: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       if (s.pendingPurchase) {
         const tile = BOARD_TILES[s.pendingPurchase.tileId];
@@ -819,6 +831,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     dismissCard: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const card = s.activeCard;
       const player = s.players[s.currentPlayerIndex];
@@ -905,6 +918,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     endTurn: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       if (s.phase !== 'action' || s.pendingPurchase || s.activeCard) return;
 
@@ -981,6 +995,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     buildHouse: (tileId) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
@@ -1017,6 +1032,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     sellHouse: (tileId) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
@@ -1037,6 +1053,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     mortgageProperty: (tileId) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
@@ -1057,6 +1074,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     unmortgageProperty: (tileId) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
@@ -1084,6 +1102,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     takeBankLoan: (amount) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       if (!s.rules.enableBankLoan) return;
       const player = s.players[s.currentPlayerIndex];
@@ -1109,6 +1128,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     repayBankLoan: (amount) => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player || player.loan <= 0) return;
@@ -1134,6 +1154,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     payBail: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player || !player.inJail || player.cash < 5000) return;
@@ -1150,6 +1171,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     useJailCard: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player || !player.inJail || player.getOutOfJailCards <= 0) return;
@@ -1217,6 +1239,7 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     declareBankruptcy: () => {
+      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player) return;
