@@ -356,7 +356,9 @@ export const TileDeedModal: React.FC = () => {
   const isMyTurn = Boolean(currentPlayer && !currentPlayer.isAI && (playMode === 'local' || currentPlayer.id === myPlayerId));
   const isMyTile = Boolean(isMyTurn && prop?.ownerId === currentPlayer?.id);
   const hasMonopoly = Boolean(isMyTile && tile.colorGroup && ownsFullGroup(currentPlayer.id, tile.colorGroup));
-  const canBuildHere = Boolean(isMyTile && (rules.allowBuildWithoutMonopoly || hasMonopoly));
+  const maxHousesByLap = Math.min(5, currentPlayer?.lapsCompleted ?? 0);
+  const lapAllowsNext = Boolean(prop && prop.houses < maxHousesByLap);
+  const canBuildHere = Boolean(isMyTile && lapAllowsNext && (rules.allowBuildWithoutMonopoly || hasMonopoly));
   const missingNames =
     tile.colorGroup && currentPlayer
       ? getGroupTileIds(tile.colorGroup)
@@ -419,7 +421,14 @@ export const TileDeedModal: React.FC = () => {
             <div className="space-y-2 pt-1">
               {tile.type === 'property' && !prop.mortgaged && (
                 <>
-                  {!canBuildHere && missingNames.length > 0 && (
+                  {!lapAllowsNext && prop.houses < 5 && (
+                    <div className="text-[11px] bg-sky-50 border border-sky-200 text-sky-900 rounded-xl px-3 py-1.5 font-semibold text-center">
+                      {maxHousesByLap === 0
+                        ? '🏁 รอบที่ 1 ซื้อได้เฉพาะโฉนด — ผ่านจุด START รอบหน้าเพื่อสร้างบ้านหลังแรก!'
+                        : `🏁 รอบที่ ${(currentPlayer?.lapsCompleted ?? 0) + 1} สร้างได้สูงสุด ${maxHousesByLap} หลัง — ผ่าน START รอบหน้าเพื่ออัปเพิ่ม!`}
+                    </div>
+                  )}
+                  {lapAllowsNext && !canBuildHere && missingNames.length > 0 && (
                     <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-1.5 font-semibold text-center">
                       🔒 ต้องถือครบสีถึงสร้างได้ (ขาด: {missingNames.join(', ')})
                     </div>

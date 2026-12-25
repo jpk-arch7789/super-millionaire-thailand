@@ -99,9 +99,12 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           {tab === 'deeds' && (
             <>
               <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-emerald-900">🏠 ถือครบสี = สร้างบ้าน &amp; โรงแรม!</div>
+                <div className="font-extrabold text-emerald-900">🏠 กติกาสร้างบ้าน &amp; โรงแรมตามรอบเดิน</div>
                 <p className="text-slate-700">
-                  เมื่อครอบครองโฉนด <b>ครบทุกจังหวัดในกลุ่มสีเดียวกัน</b> ค่าผ่านทางที่ดินเปล่าจะ <b>คูณ 2 เท่า</b> ทันที และสามารถสร้างบ้านได้สูงสุด 4 หลัง แล้วอัปเกรดเป็น <b>โรงแรม 🏨</b>
+                  • <b>รอบที่ 1:</b> ซื้อได้เฉพาะโฉนดที่ดินเปล่า
+                  <br />• <b>รอบที่ 2 (ผ่าน START 1 ครั้ง):</b> สร้างบ้านได้สูงสุด <b>1 หลัง</b> 🏠
+                  <br />• <b>รอบที่ 3–5:</b> ปลดล็อกเพิ่มรอบละ 1 หลัง (สูงสุด 2 → 3 → 4 บ้าน)
+                  <br />• <b>รอบที่ 6+:</b> อัปเกรดเป็น <b>โรงแรม 🏨</b> ได้เลย!
                 </p>
               </div>
 

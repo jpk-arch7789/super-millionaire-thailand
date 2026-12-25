@@ -292,6 +292,7 @@ export const useGameStore = create<GameState>((set, get) => {
         p.id === playerId
           ? {
               ...p,
+              lapsCompleted: (p.lapsCompleted ?? 0) + 1,
               cash: p.cash + totalGain - loanInterest,
               loanRoundsLeft: newLoanRounds,
             }
@@ -299,13 +300,21 @@ export const useGameStore = create<GameState>((set, get) => {
       ),
     }));
 
+    const nextLap = (player.lapsCompleted ?? 0) + 1;
+    const unlockText =
+      nextLap <= 4
+        ? ` • ปลดล็อกสร้างได้สูงสุด ${nextLap} บ้าน!`
+        : nextLap === 5
+          ? ' • ปลดล็อกสร้างโรงแรม 🏨 ได้แล้ว!'
+          : '';
+
     sound.playCash();
-    spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : 'ผ่าน START');
+    spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : `รอบที่ ${nextLap + 1}`);
     pushLog(
       '🏁',
       `${player.name} ${exactLanding ? 'ลงพอดีจุด START!' : 'ผ่านจุด START'} รับ ${formatBaht(totalGain)}${
         loanInterest > 0 ? ` (หักดอกเบี้ยเงินกู้ -${formatBaht(loanInterest)})` : ''
-      }`,
+      }${unlockText}`,
       true
     );
   };
@@ -547,6 +556,7 @@ export const useGameStore = create<GameState>((set, get) => {
         token: c.token,
         isAI: c.isAI,
         position: 0,
+        lapsCompleted: 0,
         cash: rules.startingCash,
         loan: 0,
         loanRoundsLeft: 0,
@@ -1089,6 +1099,18 @@ export const useGameStore = create<GameState>((set, get) => {
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.mortgaged) return;
       if (tile.type !== 'property' || !tile.colorGroup || prop.houses >= 5) return;
+
+      const maxAllowed = Math.min(5, player.lapsCompleted ?? 0);
+      if (prop.houses >= maxAllowed) {
+        pushLog(
+          '🔒',
+          maxAllowed === 0
+            ? 'รอบแรกซื้อได้เฉพาะโฉนด! เดินผ่านจุด START รอบที่ 2 ก่อนจึงจะสร้างบ้านได้'
+            : `รอบที่ ${(player.lapsCompleted ?? 0) + 1} สร้างได้สูงสุด ${maxAllowed} หลัง (เดินผ่าน START รอบหน้าเพื่ออัปเพิ่ม)`,
+          true
+        );
+        return;
+      }
 
       if (!s.rules.allowBuildWithoutMonopoly && !s.ownsFullGroup(player.id, tile.colorGroup)) {
         pushLog('⚠️', 'ต้องครอบครองโฉนดครบกลุ่มสีก่อนจึงจะสร้างบ้านได้!', true);

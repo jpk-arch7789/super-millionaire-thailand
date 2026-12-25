@@ -46,6 +46,7 @@ export interface Player {
   token: TokenStyle;
   isAI: boolean;
   position: number;
+  lapsCompleted: number;
   cash: number;
   loan: number;
   loanRoundsLeft: number;
