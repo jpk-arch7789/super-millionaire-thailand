@@ -286,9 +286,9 @@ export const GameHUD: React.FC = () => {
               <button
                 onPointerDown={startCharge}
                 onPointerUp={releaseRoll}
-                onPointerLeave={releaseRoll}
+                onPointerCancel={releaseRoll}
                 disabled={!isHumanTurn}
-                className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 disabled:opacity-50 text-slate-950 font-extrabold text-base shadow-lg shadow-amber-500/25 active:scale-95 transition flex items-center justify-center gap-2 relative overflow-hidden"
+                className="touch-none flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 disabled:opacity-50 text-slate-950 font-extrabold text-sm sm:text-base shadow-lg shadow-amber-500/25 active:scale-95 transition flex items-center justify-center gap-2 relative overflow-hidden"
               >
                 {chargePower > 0 && (
                   <div
