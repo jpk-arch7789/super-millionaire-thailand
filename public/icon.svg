@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1D3557"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE066"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="190" fill="#FFF9F0" fill-opacity="0.12"/>
+  <rect x="130" y="155" width="145" height="145" rx="28" fill="#FFFFFF" transform="rotate(-12 202 227)"/>
+  <circle cx="172" cy="195" r="14" fill="#E63946" transform="rotate(-12 202 227)"/>
+  <circle cx="232" cy="259" r="14" fill="#E63946" transform="rotate(-12 202 227)"/>
+  <circle cx="202" cy="227" r="14" fill="#E63946" transform="rotate(-12 202 227)"/>
+  <rect x="242" y="210" width="145" height="145" rx="28" fill="url(#gold)" transform="rotate(14 314 282)"/>
+  <circle cx="282" cy="250" r="13" fill="#1D3557" transform="rotate(14 314 282)"/>
+  <circle cx="346" cy="250" r="13" fill="#1D3557" transform="rotate(14 314 282)"/>
+  <circle cx="282" cy="314" r="13" fill="#1D3557" transform="rotate(14 314 282)"/>
+  <circle cx="346" cy="314" r="13" fill="#1D3557" transform="rotate(14 314 282)"/>
+  <text x="256" y="445" font-family="sans-serif" font-weight="800" font-size="44" fill="#FFE066" text-anchor="middle">ซุปเปอร์เศรษฐี</text>
+</svg>

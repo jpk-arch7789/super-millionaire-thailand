@@ -1,0 +1,599 @@
+import React, { useState } from 'react';
+import { Building2, Handshake, Landmark, ScrollText, Sparkles, X } from 'lucide-react';
+import { BOARD_TILES } from '../data/boardData';
+import { REGIONAL_TREASURES } from '../data/treasuresData';
+import { useGameStore } from '../store/gameStore';
+
+const fmt = (n: number) => `${n.toLocaleString('th-TH')}฿`;
+
+export const PurchaseModal: React.FC = () => {
+  const pendingPurchase = useGameStore((s) => s.pendingPurchase);
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const buyProperty = useGameStore((s) => s.buyProperty);
+  const skipPurchase = useGameStore((s) => s.skipPurchase);
+
+  if (!pendingPurchase) return null;
+  const tile = BOARD_TILES[pendingPurchase.tileId];
+  const player = players[currentPlayerIndex];
+  if (!tile || !player || player.isAI) return null;
+
+  const canAfford = player.cash >= pendingPurchase.price;
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-[#FFFDF7] text-slate-900 rounded-3xl shadow-2xl overflow-hidden border-4 border-amber-300 animate-in zoom-in-95 duration-150">
+        <div
+          className="p-4 text-center text-white"
+          style={{ backgroundColor: tile.colorHex || '#1D3557' }}
+        >
+          <div className="text-4xl">{tile.emoji}</div>
+          <h2 className="text-xl font-extrabold mt-1">{tile.name}</h2>
+          <p className="text-xs opacity-90">{tile.regionName || 'โฉนดพิเศษ'}</p>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="flex justify-between items-center bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">
+            <span className="text-sm font-semibold text-slate-600">ราคาซื้อโฉนด</span>
+            <span className="text-2xl font-black text-emerald-700">{fmt(pendingPurchase.price)}</span>
+          </div>
+
+          {tile.rent && (
+            <div className="text-xs bg-slate-50 rounded-2xl p-3 space-y-1 border border-slate-200">
+              <div className="flex justify-between"><span>ค่าผ่านทางเปล่า</span><b>{fmt(tile.rent[0])}</b></div>
+              <div className="flex justify-between"><span>มี 1–4 บ้าน</span><b>{fmt(tile.rent[1])} – {fmt(tile.rent[4])}</b></div>
+              <div className="flex justify-between text-rose-600"><span>โรงแรม 🏨</span><b>{fmt(tile.rent[5])}</b></div>
+              <div className="flex justify-between text-slate-500 pt-1 border-t"><span>ค่าสร้างบ้าน/หลัง</span><span>{fmt(tile.houseCost || 0)}</span></div>
+            </div>
+          )}
+
+          {!canAfford && (
+            <p className="text-xs text-rose-600 font-semibold text-center">
+              เงินสดไม่พอ (มี {fmt(player.cash)}) — ปิดไปกู้ธนาคารก่อนได้นะ
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              onClick={skipPurchase}
+              className="py-3 rounded-2xl bg-slate-200 text-slate-700 font-bold text-sm active:scale-95"
+            >
+              ผ่านก่อน
+            </button>
+            <button
+              onClick={() => buyProperty(tile.id)}
+              disabled={!canAfford}
+              className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 disabled:opacity-40 text-white font-extrabold text-sm shadow-lg active:scale-95"
+            >
+              ซื้อโฉนดเลย!
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const EventCardModal: React.FC = () => {
+  const activeCard = useGameStore((s) => s.activeCard);
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const dismissCard = useGameStore((s) => s.dismissCard);
+
+  if (!activeCard) return null;
+  const player = players[currentPlayerIndex];
+  if (player?.isAI) return null;
+
+  const isTreasure = activeCard.deck === 'treasure';
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div
+        className={`w-full max-w-sm rounded-3xl p-5 text-center shadow-2xl border-4 ${
+          isTreasure
+            ? 'bg-gradient-to-b from-amber-50 to-yellow-100 border-amber-400 text-slate-900'
+            : 'bg-gradient-to-b from-orange-50 to-rose-100 border-orange-400 text-slate-900'
+        }`}
+      >
+        <div className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
+          {isTreasure ? '🎁 การ์ดหีบสมบัติยุคใหม่' : '❓ การ์ดเสี่ยงดวง 2026'}
+        </div>
+        <div className="text-6xl my-3 animate-bounce">{activeCard.emoji}</div>
+        <h3 className="text-xl font-extrabold text-slate-900">{activeCard.title}</h3>
+        <p className="text-sm text-slate-700 mt-2 leading-relaxed">{activeCard.description}</p>
+        <button
+          onClick={dismissCard}
+          className="mt-5 w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-lg active:scale-95"
+        >
+          รับทราบ!
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const TileDeedModal: React.FC = () => {
+  const selectedTileId = useGameStore((s) => s.selectedTileId);
+  const setSelectedTileId = useGameStore((s) => s.setSelectedTileId);
+  const properties = useGameStore((s) => s.properties);
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const buildHouse = useGameStore((s) => s.buildHouse);
+  const sellHouse = useGameStore((s) => s.sellHouse);
+  const mortgageProperty = useGameStore((s) => s.mortgageProperty);
+  const unmortgageProperty = useGameStore((s) => s.unmortgageProperty);
+  const ownsFullGroup = useGameStore((s) => s.ownsFullGroup);
+  const getBuildCost = useGameStore((s) => s.getBuildCost);
+
+  if (selectedTileId === null) return null;
+  const tile = BOARD_TILES[selectedTileId];
+  const prop = properties[selectedTileId];
+  const currentPlayer = players[currentPlayerIndex];
+  const owner = prop?.ownerId ? players.find((p) => p.id === prop.ownerId) : null;
+  const isMyTile = Boolean(currentPlayer && prop?.ownerId === currentPlayer.id && !currentPlayer.isAI);
+  const hasMonopoly = Boolean(isMyTile && tile.colorGroup && ownsFullGroup(currentPlayer.id, tile.colorGroup));
+  const buildCost = currentPlayer ? getBuildCost(tile.id, currentPlayer.id) : tile.houseCost || 0;
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setSelectedTileId(null)}>
+      <div
+        className="w-full max-w-sm bg-[#FFFDF7] text-slate-900 rounded-3xl shadow-2xl overflow-hidden border-2 border-amber-300"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="p-4 text-white flex items-center justify-between"
+          style={{ backgroundColor: tile.colorHex || '#1D3557' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="text-3xl">{tile.emoji}</span>
+            <div>
+              <h3 className="font-extrabold text-lg leading-tight">{tile.name}</h3>
+              <p className="text-xs opacity-90">
+                {owner ? `เจ้าของ: ${owner.name}${prop?.mortgaged ? ' (จำนอง)' : ''}` : tile.description || 'ยังไม่มีเจ้าของ'}
+              </p>
+            </div>
+          </div>
+          <button onClick={() => setSelectedTileId(null)} className="p-1.5 rounded-full bg-black/20">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3 text-xs">
+          {tile.price && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-slate-100 rounded-xl p-2.5">
+                <div className="text-slate-500">ราคาที่ดิน</div>
+                <div className="font-extrabold text-sm text-emerald-700">{fmt(tile.price)}</div>
+              </div>
+              <div className="bg-slate-100 rounded-xl p-2.5">
+                <div className="text-slate-500">มูลค่าจำนอง</div>
+                <div className="font-extrabold text-sm text-amber-700">{fmt(tile.mortgageValue || 0)}</div>
+              </div>
+            </div>
+          )}
+
+          {tile.rent && (
+            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-1">
+              <div className="flex justify-between"><span>ที่ดินเปล่า (ครบสี ×2)</span><b>{fmt(tile.rent[0])}</b></div>
+              <div className="flex justify-between"><span>🏠 1 บ้าน</span><b>{fmt(tile.rent[1])}</b></div>
+              <div className="flex justify-between"><span>🏠🏠 2 บ้าน</span><b>{fmt(tile.rent[2])}</b></div>
+              <div className="flex justify-between"><span>🏠🏠🏠 3 บ้าน</span><b>{fmt(tile.rent[3])}</b></div>
+              <div className="flex justify-between"><span>🏠🏠🏠🏠 4 บ้าน</span><b>{fmt(tile.rent[4])}</b></div>
+              <div className="flex justify-between text-rose-600 font-bold"><span>🏨 โรงแรม</span><span>{fmt(tile.rent[5])}</span></div>
+            </div>
+          )}
+
+          {isMyTile && prop && (
+            <div className="space-y-2 pt-1">
+              {tile.type === 'property' && !prop.mortgaged && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => buildHouse(tile.id)}
+                    disabled={!hasMonopoly || prop.houses >= 5}
+                    className="py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold flex items-center justify-center gap-1"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    {prop.houses >= 4 ? `สร้างโรงแรม (${fmt(buildCost)})` : `สร้างบ้าน (${fmt(buildCost)})`}
+                  </button>
+                  <button
+                    onClick={() => sellHouse(tile.id)}
+                    disabled={prop.houses <= 0}
+                    className="py-2.5 rounded-xl bg-amber-500 disabled:opacity-40 text-white font-bold"
+                  >
+                    ขายบ้าน (+{fmt(Math.round((tile.houseCost || 0) * 0.5))})
+                  </button>
+                </div>
+              )}
+
+              {!prop.mortgaged ? (
+                <button
+                  onClick={() => mortgageProperty(tile.id)}
+                  disabled={prop.houses > 0}
+                  className="w-full py-2.5 rounded-xl bg-slate-800 disabled:opacity-40 text-white font-bold"
+                >
+                  จำนองโฉนดรับเงินสด +{fmt(tile.mortgageValue || 0)}
+                </button>
+              ) : (
+                <button
+                  onClick={() => unmortgageProperty(tile.id)}
+                  className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold"
+                >
+                  ไถ่ถอนโฉนดคืน (เงินต้น + ดอกเบี้ย)
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const BankModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const getPlayerNetWorth = useGameStore((s) => s.getPlayerNetWorth);
+  const getMaxLoanAmount = useGameStore((s) => s.getMaxLoanAmount);
+  const takeBankLoan = useGameStore((s) => s.takeBankLoan);
+  const repayBankLoan = useGameStore((s) => s.repayBankLoan);
+  const declareBankruptcy = useGameStore((s) => s.declareBankruptcy);
+
+  if (!open) return null;
+  const player = players[currentPlayerIndex];
+  if (!player) return null;
+
+  const netWorth = getPlayerNetWorth(player.id);
+  const maxLoan = getMaxLoanAmount(player.id);
+  const remainingCredit = Math.max(0, maxLoan - player.loan);
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+      <div
+        className="w-full max-w-md bg-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="font-extrabold text-lg flex items-center gap-2 text-indigo-900">
+            <Landmark className="w-5 h-5 text-amber-500" /> ธนาคารซุปเปอร์เศรษฐี
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-full bg-slate-100"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="bg-emerald-50 rounded-2xl p-2.5 border border-emerald-200">
+            <div className="text-[11px] text-slate-500">เงินสด</div>
+            <div className={`font-extrabold text-sm ${player.cash < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+              {fmt(player.cash)}
+            </div>
+          </div>
+          <div className="bg-blue-50 rounded-2xl p-2.5 border border-blue-200">
+            <div className="text-[11px] text-slate-500">ทรัพย์สินรวม</div>
+            <div className="font-extrabold text-sm text-blue-700">{fmt(netWorth)}</div>
+          </div>
+          <div className="bg-rose-50 rounded-2xl p-2.5 border border-rose-200">
+            <div className="text-[11px] text-slate-500">หนี้ธนาคาร</div>
+            <div className="font-extrabold text-sm text-rose-700">{fmt(player.loan)}</div>
+          </div>
+        </div>
+
+        <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5 border border-slate-200">
+          <div className="flex justify-between text-xs">
+            <span className="font-bold text-slate-700">วงเงินกู้คงเหลือ</span>
+            <span className="font-extrabold text-emerald-700">{fmt(remainingCredit)}</span>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            กู้ได้สูงสุด 50% ของทรัพย์สิน (ขั้นต่ำ 50,000฿) • หักดอกเบี้ย 10% ทุกครั้งที่ผ่านจุด START (ถือสมบัติภาคเหนือลดเหลือ 5%)
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {[10000, 20000, 50000].map((amt) => (
+              <button
+                key={amt}
+                onClick={() => takeBankLoan(amt)}
+                disabled={remainingCredit < amt || player.isAI}
+                className="py-2.5 rounded-xl bg-indigo-600 disabled:opacity-35 text-white font-bold text-xs"
+              >
+                กู้ +{amt / 1000}K
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {player.loan > 0 && (
+          <div className="bg-emerald-50 rounded-2xl p-3.5 space-y-2 border border-emerald-200">
+            <div className="text-xs font-bold text-emerald-900">ชำระคืนหนี้ธนาคาร (เหลือ {player.loanRoundsLeft} รอบ)</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => repayBankLoan(10000)}
+                disabled={player.cash < 10000}
+                className="py-2 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold text-xs"
+              >
+                โปะหนี้ 10,000฿
+              </button>
+              <button
+                onClick={() => repayBankLoan(player.loan)}
+                disabled={player.cash < player.loan}
+                className="py-2 rounded-xl bg-emerald-800 disabled:opacity-40 text-white font-bold text-xs"
+              >
+                ปิดหนี้ทั้งหมด ({fmt(player.loan)})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {player.cash < 0 && !player.isAI && (
+          <button
+            onClick={() => {
+              declareBankruptcy();
+              onClose();
+            }}
+            className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs"
+          >
+            💀 ยอมแพ้ / ประกาศล้มละลาย
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const DeedsWalletModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const properties = useGameStore((s) => s.properties);
+  const setSelectedTileId = useGameStore((s) => s.setSelectedTileId);
+
+  if (!open) return null;
+  const player = players[currentPlayerIndex];
+  if (!player) return null;
+
+  const myTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === player.id);
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+      <div
+        className="w-full max-w-md bg-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3 max-h-[82dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="font-extrabold text-lg flex items-center gap-2">
+            <ScrollText className="w-5 h-5 text-emerald-600" /> กระเป๋าโฉนดของ {player.name} ({myTiles.length})
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-full bg-slate-100"><X className="w-4 h-4" /></button>
+        </div>
+
+        {myTiles.length === 0 ? (
+          <p className="text-center text-sm text-slate-400 py-8">ยังไม่มีโฉนดที่ดิน — ทอยลูกเต๋าออกไปจับจองทั่วไทยกันเลย!</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {myTiles.map((tile) => {
+              const prop = properties[tile.id];
+              return (
+                <button
+                  key={tile.id}
+                  onClick={() => {
+                    onClose();
+                    setSelectedTileId(tile.id);
+                  }}
+                  className="text-left rounded-2xl border-2 border-slate-200 overflow-hidden hover:border-amber-400 transition"
+                >
+                  <div className="h-2.5" style={{ backgroundColor: tile.colorHex || '#1D3557' }} />
+                  <div className="p-2.5">
+                    <div className="font-bold text-xs flex items-center gap-1">
+                      <span>{tile.emoji}</span> {tile.shortName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {prop?.mortgaged
+                        ? '🏷️ ติดจำนอง'
+                        : prop?.houses === 5
+                          ? '🏨 โรงแรม'
+                          : prop?.houses
+                            ? `🏠 ${prop.houses} บ้าน`
+                            : 'ที่ดินเปล่า'}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const TreasuresModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+
+  if (!open) return null;
+  const player = players[currentPlayerIndex];
+  if (!player) return null;
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+      <div
+        className="w-full max-w-md bg-gradient-to-b from-amber-50 to-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3 max-h-[82dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="font-extrabold text-lg flex items-center gap-2 text-amber-800">
+            <Sparkles className="w-5 h-5 text-amber-500" /> ตู้สมบัติประจำ 8 ภูมิภาค
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-full bg-amber-100"><X className="w-4 h-4" /></button>
+        </div>
+        <p className="text-xs text-slate-600">สะสมโฉนดครบกลุ่มสีเพื่อปลดล็อกสมบัติประจำภาคและรับโบนัสพิเศษติดตัว!</p>
+
+        <div className="grid grid-cols-1 gap-2">
+          {REGIONAL_TREASURES.map((tr) => {
+            const unlocked = player.unlockedTreasures.includes(tr.group);
+            return (
+              <div
+                key={tr.group}
+                className={`flex items-center gap-3 p-3 rounded-2xl border-2 ${
+                  unlocked ? 'bg-amber-100/70 border-amber-400' : 'bg-slate-50 border-slate-200 opacity-65'
+                }`}
+              >
+                <div
+                  className="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0"
+                  style={{ backgroundColor: `${tr.colorHex}25` }}
+                >
+                  {unlocked ? tr.emoji : '🔒'}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-extrabold text-xs flex items-center gap-1.5">
+                    <span>{tr.name}</span>
+                    {unlocked && <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[10px]">ปลดล็อกแล้ว</span>}
+                  </div>
+                  <div className="text-[11px] text-slate-500">{tr.region}</div>
+                  <div className="text-[11px] font-semibold text-amber-900 mt-0.5">{tr.bonusDescription}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const TradeModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const properties = useGameStore((s) => s.properties);
+  const proposeTrade = useGameStore((s) => s.proposeTrade);
+  const respondTrade = useGameStore((s) => s.respondTrade);
+
+  const currentPlayer = players[currentPlayerIndex];
+  const others = players.filter((p) => p.id !== currentPlayer?.id && !p.bankrupt);
+
+  const [targetId, setTargetId] = useState(others[0]?.id || '');
+  const [offerCash, setOfferCash] = useState(0);
+  const [requestCash, setRequestCash] = useState(0);
+  const [offerTiles, setOfferTiles] = useState<number[]>([]);
+  const [requestTiles, setRequestTiles] = useState<number[]>([]);
+
+  if (!open || !currentPlayer) return null;
+
+  const effectiveTarget = targetId || others[0]?.id || '';
+  const myTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === currentPlayer.id && (properties[t.id]?.houses ?? 0) === 0);
+  const theirTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === effectiveTarget && (properties[t.id]?.houses ?? 0) === 0);
+
+  const toggleId = (arr: number[], setArr: React.Dispatch<React.SetStateAction<number[]>>, id: number) => {
+    setArr(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
+  };
+
+  const handleSend = () => {
+    if (!effectiveTarget) return;
+    proposeTrade({
+      fromPlayerId: currentPlayer.id,
+      toPlayerId: effectiveTarget,
+      offerCash,
+      requestCash,
+      offerTileIds: offerTiles,
+      requestTileIds: requestTiles,
+    });
+    // If target is AI, auto-evaluate fairly
+    const targetPlayer = players.find((p) => p.id === effectiveTarget);
+    if (targetPlayer?.isAI) {
+      const giveVal = offerCash + offerTiles.reduce((acc, id) => acc + (BOARD_TILES[id]?.price ?? 0), 0);
+      const getVal = requestCash + requestTiles.reduce((acc, id) => acc + (BOARD_TILES[id]?.price ?? 0), 0);
+      setTimeout(() => respondTrade(giveVal >= getVal * 0.9), 400);
+    }
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+      <div
+        className="w-full max-w-md bg-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3 max-h-[85dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="font-extrabold text-lg flex items-center gap-2">
+            <Handshake className="w-5 h-5 text-blue-600" /> แลกเปลี่ยน / ยืมเงินเพื่อน
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-full bg-slate-100"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto">
+          {others.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => {
+                setTargetId(p.id);
+                setRequestTiles([]);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                effectiveTarget === p.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {p.name} ({fmt(p.cash)})
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="bg-emerald-50 rounded-2xl p-3 space-y-2">
+            <div className="font-bold text-emerald-800">คุณเสนอให้</div>
+            <input
+              type="number"
+              step={5000}
+              min={0}
+              max={currentPlayer.cash}
+              value={offerCash}
+              onChange={(e) => setOfferCash(Math.max(0, Number(e.target.value)))}
+              className="w-full px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+              placeholder="เงินสด (฿)"
+            />
+            <div className="space-y-1 max-h-28 overflow-y-auto">
+              {myTiles.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => toggleId(offerTiles, setOfferTiles, t.id)}
+                  className={`w-full text-left px-2 py-1 rounded-lg ${
+                    offerTiles.includes(t.id) ? 'bg-emerald-600 text-white' : 'bg-white'
+                  }`}
+                >
+                  {t.emoji} {t.shortName}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-amber-50 rounded-2xl p-3 space-y-2">
+            <div className="font-bold text-amber-800">คุณขอรับจากเพื่อน</div>
+            <input
+              type="number"
+              step={5000}
+              min={0}
+              value={requestCash}
+              onChange={(e) => setRequestCash(Math.max(0, Number(e.target.value)))}
+              className="w-full px-2.5 py-1.5 rounded-lg border bg-white font-bold"
+              placeholder="เงินสด (฿)"
+            />
+            <div className="space-y-1 max-h-28 overflow-y-auto">
+              {theirTiles.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => toggleId(requestTiles, setRequestTiles, t.id)}
+                  className={`w-full text-left px-2 py-1 rounded-lg ${
+                    requestTiles.includes(t.id) ? 'bg-amber-500 text-white' : 'bg-white'
+                  }`}
+                >
+                  {t.emoji} {t.shortName}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={handleSend}
+          className="w-full py-3 rounded-2xl bg-blue-600 text-white font-extrabold text-sm"
+        >
+          ส่งข้อเสนอแลกเปลี่ยน
+        </button>
+      </div>
+    </div>
+  );
+};

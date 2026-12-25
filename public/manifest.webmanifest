@@ -1,0 +1,18 @@
+{
+  "name": "ซุปเปอร์เศรษฐี: ท่องเที่ยวทั่วไทย 3D",
+  "short_name": "ซุปเปอร์เศรษฐี",
+  "description": "เกมเศรษฐีรุ่นคลาสสิค ท่องเที่ยวทั่วไทย 3D ออนไลน์บนมือถือ",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#1D3557",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+export type TileType =
+  | 'start'
+  | 'property'
+  | 'station'
+  | 'utility'
+  | 'chance'
+  | 'treasure'
+  | 'tax'
+  | 'jail'
+  | 'free_parking'
+  | 'go_to_jail';
+
+export type ColorGroup =
+  | 'brown'
+  | 'lightblue'
+  | 'pink'
+  | 'orange'
+  | 'red'
+  | 'yellow'
+  | 'green'
+  | 'darkblue';
+
+export interface BoardTile {
+  id: number;
+  name: string;
+  shortName: string;
+  type: TileType;
+  colorGroup?: ColorGroup;
+  colorHex?: string;
+  price?: number;
+  rent?: number[]; // [base, 1h, 2h, 3h, 4h, hotel]
+  houseCost?: number;
+  mortgageValue?: number;
+  taxAmount?: number;
+  emoji: string;
+  regionName?: string;
+  description?: string;
+}
+
+export type TokenStyle = 'tuktuk' | 'elephant' | 'longtail' | 'chada' | 'coconut' | 'star';
+
+export interface Player {
+  id: string;
+  name: string;
+  color: string;
+  token: TokenStyle;
+  isAI: boolean;
+  position: number;
+  cash: number;
+  loan: number;
+  loanRoundsLeft: number;
+  inJail: boolean;
+  jailTurns: number;
+  getOutOfJailCards: number;
+  bankrupt: boolean;
+  unlockedTreasures: ColorGroup[];
+}
+
+export interface PropertyState {
+  ownerId: string | null;
+  houses: number; // 0-4 houses, 5 = hotel
+  mortgaged: boolean;
+}
+
+export interface EventCard {
+  id: string;
+  deck: 'chance' | 'treasure';
+  title: string;
+  description: string;
+  emoji: string;
+  effect:
+    | { type: 'cash'; amount: number }
+    | { type: 'pay_to_pot'; amount: number }
+    | { type: 'collect_from_all'; amount: number }
+    | { type: 'move_to'; tileId: number; collectStart?: boolean }
+    | { type: 'move_relative'; steps: number }
+    | { type: 'go_to_jail' }
+    | { type: 'get_out_of_jail' }
+    | { type: 'repair'; perHouse: number; perHotel: number }
+    | { type: 'extra_turn_donate'; amount: number };
+}
+
+export interface RegionalTreasure {
+  group: ColorGroup;
+  name: string;
+  region: string;
+  emoji: string;
+  colorHex: string;
+  bonusDescription: string;
+}
+
+export interface FestivalEvent {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  targetGroups?: ColorGroup[];
+  targetTileIds?: number[];
+  rentMultiplier?: number;
+  buildDiscount?: number;
+  landBonusCash?: number;
+  turnsRemaining: number;
+}
+
+export interface TradeOffer {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  offerCash: number;
+  requestCash: number;
+  offerTileIds: number[];
+  requestTileIds: number[];
+}
+
+export interface ReactionBubble {
+  id: string;
+  playerId: string;
+  playerName: string;
+  emoji: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface GameRules {
+  startingCash: number;
+  freeParkingJackpot: boolean;
+  enableTreasures: boolean;
+  enableFestivals: boolean;
+  enableBankLoan: boolean;
+}
