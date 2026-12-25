@@ -79,6 +79,82 @@ export const PurchaseModal: React.FC = () => {
   );
 };
 
+export const BuildPromptModal: React.FC = () => {
+  const pendingBuild = useGameStore((s) => s.pendingBuild);
+  const properties = useGameStore((s) => s.properties);
+  const players = useGameStore((s) => s.players);
+  const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
+  const buildHouse = useGameStore((s) => s.buildHouse);
+  const skipBuildPrompt = useGameStore((s) => s.skipBuildPrompt);
+
+  if (!pendingBuild) return null;
+  const tile = BOARD_TILES[pendingBuild.tileId];
+  const prop = properties[pendingBuild.tileId];
+  const player = players[currentPlayerIndex];
+  if (!tile || !prop || !player || player.isAI) return null;
+  if (playMode === 'online' && player.id !== myPlayerId) return null;
+
+  const nextLevel = prop.houses + 1;
+  const isHotel = nextLevel >= 5;
+  const canAfford = player.cash >= pendingBuild.cost;
+  const nextRent = tile.rent ? tile.rent[Math.min(5, nextLevel)] : 0;
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-[#FFFDF7] text-slate-900 rounded-3xl shadow-2xl overflow-hidden border-4 border-emerald-400">
+        <div
+          className="p-4 text-center text-white"
+          style={{ backgroundColor: tile.colorHex || '#10B981' }}
+        >
+          <div className="text-4xl">{isHotel ? '🏨' : '🏠'}</div>
+          <h2 className="text-xl font-extrabold mt-1">
+            {isHotel ? `อัปเกรดเป็นโรงแรมที่ ${tile.shortName}!` : `สร้างบ้านหลังที่ ${nextLevel} ที่ ${tile.shortName}`}
+          </h2>
+          <p className="text-xs opacity-90">คุณเดินกลับมาหยุดที่ที่ดินของตัวเองแล้ว!</p>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="flex justify-between items-center bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3">
+            <span className="text-sm font-semibold text-slate-600">ค่าก่อสร้าง</span>
+            <span className="text-2xl font-black text-emerald-700">{fmt(pendingBuild.cost)}</span>
+          </div>
+
+          {nextRent > 0 && (
+            <div className="flex justify-between items-center bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2 text-xs">
+              <span className="font-semibold text-amber-900">ค่าผ่านทางใหม่หลังสร้าง</span>
+              <span className="font-black text-rose-600 text-sm">{fmt(nextRent)}</span>
+            </div>
+          )}
+
+          {!canAfford && (
+            <p className="text-xs text-rose-600 font-semibold text-center">
+              เงินสดไม่พอ (มี {fmt(player.cash)}) — กดข้ามไปกู้ธนาคารก่อนได้
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              onClick={skipBuildPrompt}
+              className="py-3 rounded-2xl bg-slate-200 text-slate-700 font-bold text-sm active:scale-95"
+            >
+              ยังไม่สร้าง
+            </button>
+            <button
+              onClick={() => buildHouse(tile.id)}
+              disabled={!canAfford}
+              className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 disabled:opacity-40 text-white font-extrabold text-sm shadow-lg active:scale-95"
+            >
+              {isHotel ? 'สร้างโรงแรมเลย! 🏨' : 'สร้างบ้านเลย! 🏠'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const EventCardModal: React.FC = () => {
   const cardDraw = useGameStore((s) => s.cardDraw);
   const players = useGameStore((s) => s.players);
@@ -341,6 +417,7 @@ export const TileDeedModal: React.FC = () => {
   const playMode = useGameStore((s) => s.playMode);
   const myPlayerId = useGameStore((s) => s.myPlayerId);
   const rules = useGameStore((s) => s.rules);
+  const buildableTileId = useGameStore((s) => s.buildableTileId);
   const buildHouse = useGameStore((s) => s.buildHouse);
   const sellHouse = useGameStore((s) => s.sellHouse);
   const mortgageProperty = useGameStore((s) => s.mortgageProperty);
@@ -356,9 +433,8 @@ export const TileDeedModal: React.FC = () => {
   const isMyTurn = Boolean(currentPlayer && !currentPlayer.isAI && (playMode === 'local' || currentPlayer.id === myPlayerId));
   const isMyTile = Boolean(isMyTurn && prop?.ownerId === currentPlayer?.id);
   const hasMonopoly = Boolean(isMyTile && tile.colorGroup && ownsFullGroup(currentPlayer.id, tile.colorGroup));
-  const maxHousesByLap = Math.min(5, currentPlayer?.lapsCompleted ?? 0);
-  const lapAllowsNext = Boolean(prop && prop.houses < maxHousesByLap);
-  const canBuildHere = Boolean(isMyTile && lapAllowsNext && (rules.allowBuildWithoutMonopoly || hasMonopoly));
+  const isStandingHereToBuild = Boolean(isMyTile && buildableTileId === tile.id && currentPlayer?.position === tile.id);
+  const canBuildHere = Boolean(isStandingHereToBuild && (rules.allowBuildWithoutMonopoly || hasMonopoly));
   const missingNames =
     tile.colorGroup && currentPlayer
       ? getGroupTileIds(tile.colorGroup)
@@ -421,14 +497,12 @@ export const TileDeedModal: React.FC = () => {
             <div className="space-y-2 pt-1">
               {tile.type === 'property' && !prop.mortgaged && (
                 <>
-                  {!lapAllowsNext && prop.houses < 5 && (
+                  {!isStandingHereToBuild && prop.houses < 5 && (
                     <div className="text-[11px] bg-sky-50 border border-sky-200 text-sky-900 rounded-xl px-3 py-1.5 font-semibold text-center">
-                      {maxHousesByLap === 0
-                        ? '🏁 รอบที่ 1 ซื้อได้เฉพาะโฉนด — ผ่านจุด START รอบหน้าเพื่อสร้างบ้านหลังแรก!'
-                        : `🏁 รอบที่ ${(currentPlayer?.lapsCompleted ?? 0) + 1} สร้างได้สูงสุด ${maxHousesByLap} หลัง — ผ่าน START รอบหน้าเพื่ออัปเพิ่ม!`}
+                      📍 ต้องเดินมาหยุดที่ช่องนี้ก่อนจึงจะสร้างบ้าน/โรงแรมเพิ่มได้ (ครั้งละ 1 ระดับ)
                     </div>
                   )}
-                  {lapAllowsNext && !canBuildHere && missingNames.length > 0 && (
+                  {isStandingHereToBuild && !canBuildHere && missingNames.length > 0 && (
                     <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-1.5 font-semibold text-center">
                       🔒 ต้องถือครบสีถึงสร้างได้ (ขาด: {missingNames.join(', ')})
                     </div>

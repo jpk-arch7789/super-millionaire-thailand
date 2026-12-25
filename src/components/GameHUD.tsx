@@ -22,6 +22,7 @@ import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
 import {
   BankModal,
+  BuildPromptModal,
   DeedsWalletModal,
   EventCardModal,
   PurchaseModal,
@@ -48,6 +49,7 @@ export const GameHUD: React.FC = () => {
     activeFestival,
     canRollAgain,
     pendingPurchase,
+    pendingBuild,
     activeCard,
     cardDraw,
     pendingTrade,
@@ -425,7 +427,7 @@ export const GameHUD: React.FC = () => {
               {phase === 'action' && (
                 <button
                   onClick={endTurn}
-                  disabled={!isHumanTurn || Boolean(pendingPurchase) || Boolean(activeCard) || Boolean(cardDraw)}
+                  disabled={!isHumanTurn || Boolean(pendingPurchase) || Boolean(pendingBuild) || Boolean(activeCard) || Boolean(cardDraw)}
                   className="flex-1 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg active:scale-95 transition"
                 >
                   {canRollAgain && !currentPlayer?.inJail ? '✨ ทอยเบิ้ลอีกรอบ!' : 'จบตา (ส่งต่อเพื่อน) ➡️'}
@@ -479,6 +481,7 @@ export const GameHUD: React.FC = () => {
 
       {/* Modals */}
       <PurchaseModal />
+      <BuildPromptModal />
       <EventCardModal />
       <TileDeedModal />
       <BankModal open={openModal === 'bank'} onClose={() => setOpenModal('none')} />

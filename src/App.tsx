@@ -12,6 +12,7 @@ export const App: React.FC = () => {
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
   const phase = useGameStore((s) => s.phase);
   const pendingPurchase = useGameStore((s) => s.pendingPurchase);
+  const pendingBuild = useGameStore((s) => s.pendingBuild);
   const activeCard = useGameStore((s) => s.activeCard);
   const cardDraw = useGameStore((s) => s.cardDraw);
   const winner = useGameStore((s) => s.winner);
@@ -73,7 +74,18 @@ export const App: React.FC = () => {
         return () => clearTimeout(t);
       }
 
-      // AI handles negative cash or builds a house if rich
+      if (pendingBuild) {
+        const t = setTimeout(() => {
+          if (player.cash >= pendingBuild.cost + 15000) {
+            s.buildHouse(pendingBuild.tileId);
+          } else {
+            s.skipBuildPrompt();
+          }
+        }, 850);
+        return () => clearTimeout(t);
+      }
+
+      // AI handles negative cash or ends turn
       const t = setTimeout(() => {
         const latest = useGameStore.getState();
         const me = latest.players[latest.currentPlayerIndex];
@@ -87,28 +99,12 @@ export const App: React.FC = () => {
             latest.declareBankruptcy();
             return;
           }
-        } else if (me.cash > 60000) {
-          // Try building a house on any monopoly tile
-          for (const tile of BOARD_TILES) {
-            const prop = latest.properties[tile.id];
-            if (
-              tile.type === 'property' &&
-              tile.colorGroup &&
-              prop?.ownerId === me.id &&
-              !prop.mortgaged &&
-              prop.houses < Math.min(5, me.lapsCompleted ?? 0) &&
-              (latest.rules.allowBuildWithoutMonopoly || latest.ownsFullGroup(me.id, tile.colorGroup))
-            ) {
-              latest.buildHouse(tile.id);
-              break;
-            }
-          }
         }
         latest.endTurn();
       }, 950);
       return () => clearTimeout(t);
     }
-  }, [screen, currentPlayerIndex, phase, pendingPurchase, activeCard, cardDraw, players]);
+  }, [screen, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
 
   if (screen === 'lobby') {
     return <Lobby />;

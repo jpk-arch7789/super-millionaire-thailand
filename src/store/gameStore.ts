@@ -35,6 +35,11 @@ export interface PendingPurchase {
   price: number;
 }
 
+export interface PendingBuild {
+  tileId: number;
+  cost: number;
+}
+
 export interface CardDrawState {
   deck: 'chance' | 'treasure';
   choices: EventCard[];
@@ -74,6 +79,8 @@ export interface GameState {
   canRollAgain: boolean;
 
   pendingPurchase: PendingPurchase | null;
+  pendingBuild: PendingBuild | null;
+  buildableTileId: number | null;
   activeCard: EventCard | null;
   cardDraw: CardDrawState | null;
   pendingTrade: TradeOffer | null;
@@ -102,6 +109,7 @@ export interface GameState {
   onDiceSettled: (d1: number, d2: number) => void;
   buyProperty: (tileId: number) => void;
   skipPurchase: () => void;
+  skipBuildPrompt: () => void;
   pickCardChoice: (index: number) => void;
   dismissCard: () => void;
   endTurn: () => void;
@@ -222,6 +230,8 @@ export const useGameStore = create<GameState>((set, get) => {
             doublesCount: s.doublesCount,
             canRollAgain: s.canRollAgain,
             pendingPurchase: s.pendingPurchase,
+            pendingBuild: s.pendingBuild,
+            buildableTileId: s.buildableTileId,
             activeCard: s.activeCard,
             cardDraw: s.cardDraw,
             pendingTrade: s.pendingTrade,
@@ -465,8 +475,24 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (propState.ownerId === playerId) {
-      pushLog('🏡', `${player.name} กลับมาเยี่ยมที่ดินตัวเอง (${tile.name})`);
-      set({ phase: 'action' });
+      const canUpgrade =
+        tile.type === 'property' &&
+        !propState.mortgaged &&
+        propState.houses < 5 &&
+        (s.rules.allowBuildWithoutMonopoly || (tile.colorGroup ? s.ownsFullGroup(playerId, tile.colorGroup) : false));
+
+      if (canUpgrade) {
+        const cost = s.getBuildCost(tile.id, playerId);
+        set({
+          pendingBuild: { tileId: tile.id, cost },
+          buildableTileId: tile.id,
+          phase: 'action',
+        });
+        pushLog('🏡', `${player.name} เดินกลับมาหยุดที่ ${tile.name} — สามารถสร้างบ้าน/โรงแรมเพิ่มได้ 1 ระดับ!`);
+      } else {
+        pushLog('🏡', `${player.name} กลับมาเยี่ยมที่ดินตัวเอง (${tile.name})`);
+        set({ phase: 'action' });
+      }
       broadcastSync();
       return;
     }
@@ -530,6 +556,8 @@ export const useGameStore = create<GameState>((set, get) => {
     canRollAgain: false,
 
     pendingPurchase: null,
+    pendingBuild: null,
+    buildableTileId: null,
     activeCard: null,
     cardDraw: null,
     pendingTrade: null,
@@ -585,6 +613,8 @@ export const useGameStore = create<GameState>((set, get) => {
         doublesCount: 0,
         canRollAgain: false,
         pendingPurchase: null,
+        pendingBuild: null,
+        buildableTileId: null,
         activeCard: null,
         cardDraw: null,
         pendingTrade: null,
@@ -760,6 +790,8 @@ export const useGameStore = create<GameState>((set, get) => {
         roomCode: null,
         phase: 'idle',
         pendingPurchase: null,
+        pendingBuild: null,
+        buildableTileId: null,
         activeCard: null,
         pendingTrade: null,
         selectedTileId: null,
@@ -901,6 +933,12 @@ export const useGameStore = create<GameState>((set, get) => {
       broadcastSync();
     },
 
+    skipBuildPrompt: () => {
+      if (!isLocalOrMyTurn()) return;
+      set({ pendingBuild: null });
+      broadcastSync();
+    },
+
     pickCardChoice: (index) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
@@ -1017,7 +1055,7 @@ export const useGameStore = create<GameState>((set, get) => {
     endTurn: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
-      if (s.phase !== 'action' || s.pendingPurchase || s.activeCard || s.cardDraw) return;
+      if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw) return;
 
       const currentPlayer = s.players[s.currentPlayerIndex];
       if (!currentPlayer) return;
@@ -1030,7 +1068,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
       // If player rolled double and isn't in jail, let them roll again!
       if (s.canRollAgain && !currentPlayer.inJail && !currentPlayer.bankrupt) {
-        set({ phase: 'idle', canRollAgain: false });
+        set({ phase: 'idle', canRollAgain: false, buildableTileId: null, pendingBuild: null });
         pushLog('✨', `${currentPlayer.name} ได้สิทธิ์ทอยลูกเต๋าอีกรอบ!`);
         broadcastSync();
         return;
@@ -1087,6 +1125,8 @@ export const useGameStore = create<GameState>((set, get) => {
         phase: 'idle',
         doublesCount: 0,
         canRollAgain: false,
+        buildableTileId: null,
+        pendingBuild: null,
       });
       broadcastSync();
     },
@@ -1100,13 +1140,10 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.mortgaged) return;
       if (tile.type !== 'property' || !tile.colorGroup || prop.houses >= 5) return;
 
-      const maxAllowed = Math.min(5, player.lapsCompleted ?? 0);
-      if (prop.houses >= maxAllowed) {
+      if (s.buildableTileId !== tileId || player.position !== tileId) {
         pushLog(
-          '🔒',
-          maxAllowed === 0
-            ? 'รอบแรกซื้อได้เฉพาะโฉนด! เดินผ่านจุด START รอบที่ 2 ก่อนจึงจะสร้างบ้านได้'
-            : `รอบที่ ${(player.lapsCompleted ?? 0) + 1} สร้างได้สูงสุด ${maxAllowed} หลัง (เดินผ่าน START รอบหน้าเพื่ออัปเพิ่ม)`,
+          '📍',
+          'ต้องเดินมาหยุดที่บ้านของตัวเองก่อนจึงจะสร้างเพิ่มได้ (ครั้งแรกที่ตกซื้อได้เฉพาะโฉนด)',
           true
         );
         return;
@@ -1130,8 +1167,11 @@ export const useGameStore = create<GameState>((set, get) => {
           ...cur.properties,
           [tileId]: { ...prop, houses: nextHouses },
         },
+        pendingBuild: null,
+        buildableTileId: null,
       }));
       sound.playBuild();
+      spawnCashPopup(player.name, -cost, nextHouses === 5 ? `สร้างโรงแรม ${tile.shortName}` : `สร้างบ้าน ${tile.shortName}`);
       pushLog(
         nextHouses === 5 ? '🏨' : '🏠',
         `${player.name} สร้าง${nextHouses === 5 ? 'โรงแรม' : `บ้านหลังที่ ${nextHouses}`} ที่ ${tile.name} (${formatBaht(cost)})`,
