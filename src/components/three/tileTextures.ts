@@ -8,8 +8,8 @@ export function getTileTexture(tile: BoardTile, isCorner: boolean): THREE.Canvas
   const cached = textureCache.get(key);
   if (cached) return cached;
 
-  const width = isCorner ? 320 : 220;
-  const height = 320;
+  const width = isCorner ? 384 : 280;
+  const height = 384;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -31,55 +31,95 @@ export function getTileTexture(tile: BoardTile, isCorner: boolean): THREE.Canvas
               : '#FFFDF7';
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle border
-  ctx.strokeStyle = '#CBD5E1';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, width - 6, height - 6);
+  // Crisp border
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, width - 8, height - 8);
 
   // Color header band for properties
   if (tile.type === 'property' && tile.colorHex) {
     ctx.fillStyle = tile.colorHex;
-    ctx.fillRect(6, 6, width - 12, 72);
-    // Cute glossy highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(6, 6, width - 12, 24);
+    ctx.fillRect(8, 8, width - 16, 86);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillRect(8, 8, width - 16, 28);
   }
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   // Emoji
-  ctx.font = isCorner ? '76px sans-serif' : '58px sans-serif';
-  ctx.fillText(tile.emoji, width / 2, tile.type === 'property' ? 142 : isCorner ? 115 : 108);
+  ctx.font = isCorner ? '92px sans-serif' : '74px sans-serif';
+  ctx.fillText(tile.emoji, width / 2, tile.type === 'property' ? 166 : isCorner ? 132 : 126);
 
   // Short Thai Name
   ctx.fillStyle = '#0F172A';
-  ctx.font = `700 ${isCorner ? 34 : 30}px "Prompt", sans-serif`;
-  ctx.fillText(tile.shortName, width / 2, tile.type === 'property' ? 215 : isCorner ? 210 : 196, width - 22);
+  ctx.font = `800 ${isCorner ? 42 : 38}px "Prompt", sans-serif`;
+  ctx.fillText(tile.shortName, width / 2, tile.type === 'property' ? 256 : isCorner ? 248 : 234, width - 26);
 
   // Price or subtitle
   if (tile.price) {
     ctx.fillStyle = '#047857';
-    ctx.font = '700 28px "Prompt", sans-serif';
-    ctx.fillText(`${tile.price.toLocaleString('th-TH')}฿`, width / 2, 272);
+    ctx.font = '800 34px "Prompt", sans-serif';
+    ctx.fillText(`${tile.price.toLocaleString('th-TH')}฿`, width / 2, 326);
   } else if (tile.taxAmount) {
     ctx.fillStyle = '#DC2626';
-    ctx.font = '700 26px "Prompt", sans-serif';
-    ctx.fillText(`-${tile.taxAmount.toLocaleString('th-TH')}฿`, width / 2, 272);
+    ctx.font = '800 32px "Prompt", sans-serif';
+    ctx.fillText(`-${tile.taxAmount.toLocaleString('th-TH')}฿`, width / 2, 326);
   } else if (tile.type === 'start') {
     ctx.fillStyle = '#B45309';
-    ctx.font = '700 26px "Prompt", sans-serif';
-    ctx.fillText('+20,000฿', width / 2, 272);
+    ctx.font = '800 32px "Prompt", sans-serif';
+    ctx.fillText('+20,000฿', width / 2, 326);
   } else if (tile.type === 'free_parking') {
     ctx.fillStyle = '#15803D';
-    ctx.font = '700 24px "Prompt", sans-serif';
-    ctx.fillText('รับกองกลาง!', width / 2, 272);
+    ctx.font = '800 30px "Prompt", sans-serif';
+    ctx.fillText('รับกองกลาง!', width / 2, 326);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(key, tex);
+  return tex;
+}
+
+const nameTagCache = new Map<string, THREE.CanvasTexture>();
+
+export function getNameTagTexture(name: string, color: string, isActive: boolean): THREE.CanvasTexture {
+  const key = `${name}-${color}-${isActive ? '1' : '0'}`;
+  const cached = nameTagCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 76;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rounded pill background
+  const r = 28;
+  ctx.beginPath();
+  ctx.roundRect(8, 10, 240, 56, r);
+  ctx.fillStyle = isActive ? '#FACC15' : 'rgba(15, 23, 42, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = isActive ? '#FFFFFF' : color;
+  ctx.stroke();
+
+  // Color dot
+  ctx.beginPath();
+  ctx.arc(38, 38, 11, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  // Player Name
+  ctx.fillStyle = isActive ? '#0F172A' : '#FFFFFF';
+  ctx.font = '700 26px "Prompt", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name.slice(0, 10), 58, 39, 178);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  nameTagCache.set(key, tex);
   return tex;
 }
 

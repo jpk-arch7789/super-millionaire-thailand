@@ -48,10 +48,21 @@ const CameraRig: React.FC<{
       return;
     }
 
+    if (cameraCommand.type === 'focus_tile' && typeof cameraCommand.tileId === 'number') {
+      const tr = getTileTransform(cameraCommand.tileId);
+      const target = new THREE.Vector3(tr.x, 0.25, tr.z);
+      desiredTarget.current = target;
+      // Zoom in nicely close to inspect the tile & friend!
+      const dirX = tr.x === 0 ? 0 : Math.sign(tr.x) * 2.2;
+      const dirZ = tr.z === 0 ? 3.5 : Math.sign(tr.z) * 2.8 + 2.5;
+      desiredCamPos.current = new THREE.Vector3(tr.x + dirX, 6.2, tr.z + dirZ);
+      return;
+    }
+
     const offset = camera.position.clone().sub(controls.target);
     const currentDist = offset.length();
-    const factor = cameraCommand.type === 'zoom_in' ? 0.72 : 1.35;
-    const nextDist = Math.min(34, Math.max(4.5, currentDist * factor));
+    const factor = cameraCommand.type === 'zoom_in' ? 0.7 : 1.35;
+    const nextDist = Math.min(34, Math.max(2.8, currentDist * factor));
     offset.setLength(nextDist);
     desiredCamPos.current = controls.target.clone().add(offset);
     desiredTarget.current = null;
@@ -158,10 +169,10 @@ export const GameScene3D: React.FC = () => {
           enableZoom
           zoomSpeed={1.6}
           enablePan
-          panSpeed={1.25}
+          panSpeed={1.5}
           screenSpacePanning={false}
           rotateSpeed={0.85}
-          minDistance={4.2}
+          minDistance={2.8}
           maxDistance={34}
           maxPolarAngle={Math.PI / 2.15}
           minPolarAngle={0.18}

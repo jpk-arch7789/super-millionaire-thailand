@@ -72,7 +72,7 @@ export interface GameState {
 
   // Camera & UI
   cameraMode: 'follow' | 'overview';
-  cameraCommand: { type: 'zoom_in' | 'zoom_out' | 'reset'; seq: number };
+  cameraCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
   muted: boolean;
 
   // Actions
@@ -109,7 +109,7 @@ export interface GameState {
 
   setSelectedTileId: (tileId: number | null) => void;
   toggleCameraMode: () => void;
-  triggerCameraCommand: (type: 'zoom_in' | 'zoom_out' | 'reset') => void;
+  triggerCameraCommand: (type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile', tileId?: number) => void;
   toggleMute: () => void;
 
   // Helpers
@@ -148,10 +148,23 @@ function formatBaht(n: number): string {
 
 export const useGameStore = create<GameState>((set, get) => {
   const pushLog = (emoji: string, text: string, showToast = false) => {
+    const toastId = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     set((s) => ({
       logs: [makeLog(emoji, text), ...s.logs].slice(0, 40),
-      ...(showToast ? { toast: { id: `${Date.now()}`, emoji, text } } : {}),
+      ...(showToast ? { toast: { id: toastId, emoji, text } } : {}),
     }));
+    if (showToast) {
+      setTimeout(() => {
+        set((s) => (s.toast?.id === toastId ? { toast: null } : {}));
+      }, 3200);
+    }
+  };
+
+  const addReactionBubble = (bubble: ReactionBubble) => {
+    set((cur) => ({ reactions: [bubble, ...cur.reactions].slice(0, 4) }));
+    setTimeout(() => {
+      set((cur) => ({ reactions: cur.reactions.filter((r) => r.id !== bubble.id) }));
+    }, 3500);
   };
 
   const isLocalOrMyTurn = (): boolean => {
@@ -580,7 +593,7 @@ export const useGameStore = create<GameState>((set, get) => {
       });
 
       socket.on('reaction_received', (bubble: ReactionBubble) => {
-        set((s) => ({ reactions: [bubble, ...s.reactions].slice(0, 6) }));
+        addReactionBubble(bubble);
       });
 
       const emitCreate = () => {
@@ -655,7 +668,7 @@ export const useGameStore = create<GameState>((set, get) => {
       });
 
       socket.on('reaction_received', (bubble: ReactionBubble) => {
-        set((s) => ({ reactions: [bubble, ...s.reactions].slice(0, 6) }));
+        addReactionBubble(bubble);
       });
 
       const emitJoin = () => {
@@ -1283,7 +1296,7 @@ export const useGameStore = create<GameState>((set, get) => {
         text,
         timestamp: Date.now(),
       };
-      set((cur) => ({ reactions: [bubble, ...cur.reactions].slice(0, 6) }));
+      addReactionBubble(bubble);
       sound.playHop();
 
       if (s.playMode === 'online' && s.roomCode) {
@@ -1296,8 +1309,8 @@ export const useGameStore = create<GameState>((set, get) => {
 
     setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
     toggleCameraMode: () => set((s) => ({ cameraMode: s.cameraMode === 'follow' ? 'overview' : 'follow' })),
-    triggerCameraCommand: (type) =>
-      set((s) => ({ cameraCommand: { type, seq: s.cameraCommand.seq + 1 } })),
+    triggerCameraCommand: (type, tileId) =>
+      set((s) => ({ cameraCommand: { type, tileId, seq: s.cameraCommand.seq + 1 } })),
     toggleMute: () => {
       const next = !get().muted;
       sound.muted = next;

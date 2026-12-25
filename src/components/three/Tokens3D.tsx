@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getTileTransform } from '../../data/boardData';
 import { useGameStore } from '../../store/gameStore';
 import { Player, TokenStyle } from '../../types/game';
+import { getNameTagTexture } from './tileTextures';
 
 const TokenMesh: React.FC<{ style: TokenStyle; color: string }> = ({ style, color }) => {
   switch (style) {
@@ -108,7 +109,12 @@ const AnimatedPlayerToken: React.FC<{
   isActive: boolean;
 }> = ({ player, slotIndex, totalInSlot, isActive }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.Group>(null);
   const tr = getTileTransform(player.position);
+  const nameTagTex = useMemo(
+    () => getNameTagTexture(player.name, player.color, isActive),
+    [player.name, player.color, isActive]
+  );
 
   // Offset multiple tokens on the same tile cleanly
   const angle = (slotIndex / Math.max(1, totalInSlot)) * Math.PI * 2;
@@ -131,8 +137,8 @@ const AnimatedPlayerToken: React.FC<{
     const hopHeight = dist > 0.08 ? Math.min(0.65, dist * 0.55) : isActive ? Math.abs(Math.sin(state.clock.elapsedTime * 3.5)) * 0.12 : 0;
     pos.y = 0.3 + hopHeight;
 
-    if (isActive) {
-      groupRef.current.rotation.y += delta * 1.4;
+    if (isActive && meshRef.current) {
+      meshRef.current.rotation.y += delta * 1.4;
     }
   });
 
@@ -140,14 +146,21 @@ const AnimatedPlayerToken: React.FC<{
 
   return (
     <group ref={groupRef} position={[targetX, 0.3, targetZ]}>
+      {/* Floating Name Tag Sprite so everyone can spot friends immediately */}
+      <sprite position={[0, 0.85 + slotIndex * 0.22, 0]} scale={[1.35, 0.4, 1]}>
+        <spriteMaterial map={nameTagTex} transparent depthTest={false} />
+      </sprite>
+
       {/* Glowing ring under active player */}
       {isActive && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <ringGeometry args={[0.24, 0.34, 24]} />
+          <ringGeometry args={[0.24, 0.35, 24]} />
           <meshBasicMaterial color="#FACC15" side={THREE.DoubleSide} />
         </mesh>
       )}
-      <TokenMesh style={player.token} color={player.color} />
+      <group ref={meshRef}>
+        <TokenMesh style={player.token} color={player.color} />
+      </group>
     </group>
   );
 };
