@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Copy, Play, Settings2, Share2, Sparkles, Users, Wifi } from 'lucide-react';
+import { BookOpen, ChevronDown, Copy, Play, Settings2, Share2, Sparkles, Users, Wifi } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { TokenStyle } from '../types/game';
+import { RulesModal } from './RulesModal';
 
 const TOKENS: { id: TokenStyle; label: string; emoji: string }[] = [
   { id: 'tuktuk', label: 'ตุ๊กตุ๊ก', emoji: '🛺' },
@@ -34,6 +35,7 @@ export const Lobby: React.FC = () => {
   const [aiCount, setAiCount] = useState(3);
   const [passAndPlay, setPassAndPlay] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -94,7 +96,13 @@ export const Lobby: React.FC = () => {
       <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8">
         <div className="w-full max-w-md bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-4 shadow-2xl space-y-3.5">
           {/* Compact Header */}
-          <div className="text-center space-y-0.5">
+          <div className="text-center space-y-0.5 relative">
+            <button
+              onClick={() => setShowGuideModal(true)}
+              className="absolute right-0 top-0 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-bold text-amber-200 flex items-center gap-1 active:scale-95 transition"
+            >
+              <BookOpen className="w-3 h-3" /> กติกา
+            </button>
             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-semibold">
               <Sparkles className="w-3 h-3" /> รุ่นคลาสสิค 3D • ท่องเที่ยวทั่วไทย
             </div>
@@ -352,6 +360,7 @@ export const Lobby: React.FC = () => {
           </div>
         </div>
       </div>
+      <RulesModal open={showGuideModal} onClose={() => setShowGuideModal(false)} />
     </div>
   );
 };

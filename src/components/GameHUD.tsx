@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Dices,
   Handshake,
+  HelpCircle,
   Landmark,
   LogOut,
   MapPin,
@@ -28,6 +29,7 @@ import {
   TradeModal,
   TreasuresModal,
 } from './Modals';
+import { RulesModal } from './RulesModal';
 
 const REACTIONS = [
   { emoji: '😱', text: 'อย่าสร้างโรงแรมนะ!' },
@@ -67,7 +69,7 @@ export const GameHUD: React.FC = () => {
     leaveGame,
   } = useGameStore();
 
-  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade'>('none');
+  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules'>('none');
   const [showReactions, setShowReactions] = useState(false);
   const [topMinimized, setTopMinimized] = useState(false);
   const [dockMinimized, setDockMinimized] = useState(false);
@@ -178,6 +180,13 @@ export const GameHUD: React.FC = () => {
               className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
             >
               {topMinimized ? <ChevronDown className="w-4 h-4 text-sky-300" /> : <ChevronUp className="w-4 h-4 text-sky-300" />}
+            </button>
+            <button
+              onClick={() => setOpenModal('rules')}
+              title="คู่มือกติกาเกม"
+              className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
+            >
+              <HelpCircle className="w-4 h-4 text-amber-300" />
             </button>
             <button
               onClick={toggleMute}
@@ -451,6 +460,7 @@ export const GameHUD: React.FC = () => {
       <DeedsWalletModal open={openModal === 'deeds'} onClose={() => setOpenModal('none')} />
       <TreasuresModal open={openModal === 'treasures'} onClose={() => setOpenModal('none')} />
       <TradeModal open={openModal === 'trade'} onClose={() => setOpenModal('none')} />
+      <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />
     </>
   );
 };
