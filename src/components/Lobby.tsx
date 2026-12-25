@@ -354,6 +354,15 @@ export const Lobby: React.FC = () => {
                     />
                     <span>กองกลางพักรถฟรี</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer col-span-2 pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rules.allowBuildWithoutMonopoly}
+                      onChange={(e) => setRules({ allowBuildWithoutMonopoly: e.target.checked })}
+                      className="accent-emerald-400 w-4 h-4"
+                    />
+                    <span>สร้างบ้าน/โรงแรมได้เลย (ไม่ต้องรอครบสี)</span>
+                  </label>
                 </div>
               </div>
             )}

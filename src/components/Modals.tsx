@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Building2, Handshake, Landmark, ScrollText, Sparkles, X } from 'lucide-react';
-import { BOARD_TILES } from '../data/boardData';
+import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import { useGameStore } from '../store/gameStore';
+import { sound } from '../utils/sound';
 
 const fmt = (n: number) => `${n.toLocaleString('th-TH')}฿`;
 
@@ -88,12 +89,18 @@ export const EventCardModal: React.FC = () => {
   const dismissCard = useGameStore((s) => s.dismissCard);
 
   const [shuffling, setShuffling] = React.useState(false);
+  const [siamsiShaking, setSiamsiShaking] = React.useState(false);
+  const [stickDropped, setStickDropped] = React.useState(false);
 
   React.useEffect(() => {
     if (cardDraw && cardDraw.pickedIndex === null) {
-      setShuffling(true);
-      const t = setTimeout(() => setShuffling(false), 680);
-      return () => clearTimeout(t);
+      setSiamsiShaking(false);
+      setStickDropped(false);
+      if (cardDraw.deck === 'treasure') {
+        setShuffling(true);
+        const t = setTimeout(() => setShuffling(false), 680);
+        return () => clearTimeout(t);
+      }
     }
   }, [cardDraw?.deck, cardDraw?.choices]);
 
@@ -105,7 +112,124 @@ export const EventCardModal: React.FC = () => {
   const isTreasure = cardDraw.deck === 'treasure';
   const pickedCard = cardDraw.pickedIndex !== null ? cardDraw.choices[cardDraw.pickedIndex] : null;
 
-  // Stage 1 & 2: Shuffle and Pick 1 of 3 Face-Down Cards!
+  const handleShakeSiamSi = () => {
+    if (!canInteract || siamsiShaking) return;
+    setSiamsiShaking(true);
+    sound.playSiamSiShake();
+    setTimeout(() => {
+      setStickDropped(true);
+    }, 550);
+    setTimeout(() => {
+      setSiamsiShaking(false);
+      pickCardChoice(Math.floor(Math.random() * cardDraw.choices.length));
+    }, 1150);
+  };
+
+  // CHANCE DECK -> Thai Siam Si Fortune Stick Shaker!
+  if (!isTreasure && !pickedCard) {
+    return (
+      <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl p-5 text-center shadow-2xl border-4 border-amber-400 bg-gradient-to-b from-rose-50 via-amber-50 to-orange-100 text-slate-900">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
+            🏮 เสี่ยงเซียมซีทั่วไทย
+          </div>
+          <h3 className="text-lg font-black text-slate-900 mt-1">
+            {siamsiShaking
+              ? stickDropped
+                ? 'ติ้วเซียมซีหลุดออกมาแล้ว!'
+                : 'กำลังเขย่ากระบอกเซียมซี...'
+              : canInteract
+                ? 'เขย่ากระบอกเซียมซีเสี่ยงดวง!'
+                : `ลุ้น! ${player?.name} กำลังเขย่าเซียมซี...`}
+          </h3>
+
+          {/* Cute Illustrated Thai Siam Si Bamboo Cup */}
+          <div className="relative h-44 flex items-end justify-center my-3">
+            {/* Popping lucky bamboo stick */}
+            {stickDropped && (
+              <div className="animate-stick-drop absolute top-6 z-10 flex flex-col items-center">
+                <div className="w-4 h-24 rounded-full bg-gradient-to-b from-rose-600 via-amber-200 to-amber-300 border-2 border-amber-700 shadow-lg flex items-center justify-center">
+                  <span className="text-[9px] font-black text-rose-900 -rotate-90 whitespace-nowrap">โชค</span>
+                </div>
+              </div>
+            )}
+
+            <div className={`relative flex flex-col items-center ${siamsiShaking ? 'animate-siamsi-shake' : ''}`}>
+              {/* Bundle of bamboo sticks poking out */}
+              <div className="flex items-end justify-center gap-1 -mb-3">
+                {[-18, -10, -3, 4, 11, 18].map((deg, i) => (
+                  <div
+                    key={i}
+                    style={{ transform: `rotate(${deg}deg)` }}
+                    className="w-2.5 h-14 rounded-t-full bg-gradient-to-b from-rose-500 via-amber-200 to-amber-300 border border-amber-700/60"
+                  />
+                ))}
+              </div>
+              {/* Red & Gold Siam Si Cup Body */}
+              <div className="w-24 h-28 rounded-b-3xl rounded-t-xl bg-gradient-to-b from-rose-600 via-red-700 to-rose-900 border-4 border-amber-400 shadow-xl flex flex-col items-center justify-center relative overflow-hidden">
+                <div className="w-full h-2.5 bg-amber-400/90 absolute top-2" />
+                <div className="w-11 h-11 rounded-full bg-amber-300 border-2 border-amber-600 flex items-center justify-center shadow-inner mt-2">
+                  <span className="text-lg font-black text-rose-900">เซียมซี</span>
+                </div>
+                <div className="w-full h-2 bg-amber-400/80 absolute bottom-2" />
+              </div>
+            </div>
+          </div>
+
+          {canInteract ? (
+            <button
+              onClick={handleShakeSiamSi}
+              disabled={siamsiShaking}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 disabled:opacity-60 text-white font-extrabold text-sm shadow-lg active:scale-95 transition"
+            >
+              {siamsiShaking ? '🥢 กำลังเขย่า...' : '🥢 กดเขย่ากระบอกเซียมซี!'}
+            </button>
+          ) : (
+            <div className="w-full py-2.5 rounded-2xl bg-rose-900/10 text-rose-900 font-bold text-xs">
+              รอ {player?.name} เขย่าเซียมซี...
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // CHANCE DECK REVEAL -> Cute Thai Temple Fortune Slip (ใบคำทำนายเซียมซี)
+  if (!isTreasure && pickedCard) {
+    const fortuneNum = (Number(pickedCard.id.replace(/\D/g, '')) || 1);
+    return (
+      <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl p-4 shadow-2xl bg-[#FFF4F2] border-4 border-rose-400 text-slate-900">
+          <div className="border-2 border-dashed border-rose-300 rounded-2xl p-4 text-center bg-white/80">
+            <div className="inline-block px-3 py-0.5 rounded-full bg-rose-600 text-amber-200 text-[11px] font-black tracking-wide">
+              🏮 ใบคำทำนายเซียมซี • หมายเลข {fortuneNum}
+            </div>
+            <div className="text-5xl my-3 animate-bounce">{pickedCard.emoji}</div>
+            <h3 className="text-lg font-black text-rose-950">{pickedCard.title}</h3>
+            <p className="text-xs sm:text-sm text-slate-700 mt-1.5 leading-relaxed">{pickedCard.description}</p>
+            <div className="mt-3 pt-2 border-t border-rose-200 text-[10px] font-semibold text-rose-500">
+              “คำทำนายซุปเปอร์เศรษฐี • เก็บไว้เป็นสิริมงคล”
+            </div>
+          </div>
+
+          {canInteract ? (
+            <button
+              onClick={dismissCard}
+              className="mt-3.5 w-full py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 text-white font-extrabold text-sm shadow-lg active:scale-95"
+            >
+              รับคำทำนาย! 🙏
+            </button>
+          ) : (
+            <div className="mt-3.5 w-full py-2.5 rounded-2xl bg-rose-900/10 text-rose-900 font-bold text-xs text-center">
+              รอ {player?.name} กดรับคำทำนาย...
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // TREASURE DECK -> Stage 1 & 2: Shuffle and Pick 1 of 3 Face-Down Cards!
   if (!pickedCard) {
     return (
       <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
@@ -216,6 +340,7 @@ export const TileDeedModal: React.FC = () => {
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
   const playMode = useGameStore((s) => s.playMode);
   const myPlayerId = useGameStore((s) => s.myPlayerId);
+  const rules = useGameStore((s) => s.rules);
   const buildHouse = useGameStore((s) => s.buildHouse);
   const sellHouse = useGameStore((s) => s.sellHouse);
   const mortgageProperty = useGameStore((s) => s.mortgageProperty);
@@ -231,6 +356,14 @@ export const TileDeedModal: React.FC = () => {
   const isMyTurn = Boolean(currentPlayer && !currentPlayer.isAI && (playMode === 'local' || currentPlayer.id === myPlayerId));
   const isMyTile = Boolean(isMyTurn && prop?.ownerId === currentPlayer?.id);
   const hasMonopoly = Boolean(isMyTile && tile.colorGroup && ownsFullGroup(currentPlayer.id, tile.colorGroup));
+  const canBuildHere = Boolean(isMyTile && (rules.allowBuildWithoutMonopoly || hasMonopoly));
+  const missingNames =
+    tile.colorGroup && currentPlayer
+      ? getGroupTileIds(tile.colorGroup)
+          .filter((id) => properties[id]?.ownerId !== currentPlayer.id)
+          .map((id) => BOARD_TILES[id]?.shortName)
+          .filter(Boolean)
+      : [];
   const buildCost = currentPlayer ? getBuildCost(tile.id, currentPlayer.id) : tile.houseCost || 0;
 
   return (
@@ -285,23 +418,30 @@ export const TileDeedModal: React.FC = () => {
           {isMyTile && prop && (
             <div className="space-y-2 pt-1">
               {tile.type === 'property' && !prop.mortgaged && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => buildHouse(tile.id)}
-                    disabled={!hasMonopoly || prop.houses >= 5}
-                    className="py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold flex items-center justify-center gap-1"
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    {prop.houses >= 4 ? `สร้างโรงแรม (${fmt(buildCost)})` : `สร้างบ้าน (${fmt(buildCost)})`}
-                  </button>
-                  <button
-                    onClick={() => sellHouse(tile.id)}
-                    disabled={prop.houses <= 0}
-                    className="py-2.5 rounded-xl bg-amber-500 disabled:opacity-40 text-white font-bold"
-                  >
-                    ขายบ้าน (+{fmt(Math.round((tile.houseCost || 0) * 0.5))})
-                  </button>
-                </div>
+                <>
+                  {!canBuildHere && missingNames.length > 0 && (
+                    <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-1.5 font-semibold text-center">
+                      🔒 ต้องถือครบสีถึงสร้างได้ (ขาด: {missingNames.join(', ')})
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => buildHouse(tile.id)}
+                      disabled={!canBuildHere || prop.houses >= 5}
+                      className="py-2.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold flex items-center justify-center gap-1"
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      {prop.houses >= 4 ? `สร้างโรงแรม (${fmt(buildCost)})` : `สร้างบ้าน (${fmt(buildCost)})`}
+                    </button>
+                    <button
+                      onClick={() => sellHouse(tile.id)}
+                      disabled={prop.houses <= 0}
+                      className="py-2.5 rounded-xl bg-amber-500 disabled:opacity-40 text-white font-bold"
+                    >
+                      ขายบ้าน (+{fmt(Math.round((tile.houseCost || 0) * 0.5))})
+                    </button>
+                  </div>
+                </>
               )}
 
               {!prop.mortgaged ? (

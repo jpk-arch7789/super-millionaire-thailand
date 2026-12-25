@@ -142,6 +142,7 @@ const DEFAULT_RULES: GameRules = {
   enableTreasures: true,
   enableFestivals: true,
   enableBankLoan: true,
+  allowBuildWithoutMonopoly: true,
 };
 
 function createInitialProperties(): Record<number, PropertyState> {
@@ -1089,7 +1090,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.mortgaged) return;
       if (tile.type !== 'property' || !tile.colorGroup || prop.houses >= 5) return;
 
-      if (!s.ownsFullGroup(player.id, tile.colorGroup)) {
+      if (!s.rules.allowBuildWithoutMonopoly && !s.ownsFullGroup(player.id, tile.colorGroup)) {
         pushLog('⚠️', 'ต้องครอบครองโฉนดครบกลุ่มสีก่อนจึงจะสร้างบ้านได้!', true);
         return;
       }

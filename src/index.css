@@ -54,6 +54,28 @@
   animation: cardShuffleWiggle 0.35s ease-in-out 2;
 }
 
+@keyframes siamsiShake {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  20% { transform: rotate(-14deg) translateY(-6px); }
+  40% { transform: rotate(14deg) translateY(4px); }
+  60% { transform: rotate(-12deg) translateY(-5px); }
+  80% { transform: rotate(12deg) translateY(3px); }
+}
+
+@keyframes stickDrop {
+  0% { transform: translateY(20px) rotate(0deg); opacity: 0; }
+  40% { transform: translateY(-28px) rotate(-12deg); opacity: 1; }
+  100% { transform: translateY(-42px) rotate(-22deg); opacity: 1; }
+}
+
+.animate-siamsi-shake {
+  animation: siamsiShake 0.24s ease-in-out infinite;
+}
+
+.animate-stick-drop {
+  animation: stickDrop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 html,
 body,
 #root {

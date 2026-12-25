@@ -137,6 +137,27 @@ class SoundEngine {
     this.vibrate(20);
   }
 
+  public playSiamSiShake() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 6; i++) {
+      const t = now + i * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520 + (i % 3) * 140 + Math.random() * 80, t);
+      osc.frequency.exponentialRampToValueAtTime(180, t + 0.045);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    }
+    this.vibrate([25, 35, 25, 35, 40]);
+  }
+
   public playAlert() {
     const ctx = this.ensureContext();
     if (!ctx) return;

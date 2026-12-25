@@ -127,4 +127,5 @@ export interface GameRules {
   enableTreasures: boolean;
   enableFestivals: boolean;
   enableBankLoan: boolean;
+  allowBuildWithoutMonopoly: boolean;
 }

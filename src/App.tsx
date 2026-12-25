@@ -97,7 +97,7 @@ export const App: React.FC = () => {
               prop?.ownerId === me.id &&
               !prop.mortgaged &&
               prop.houses < 5 &&
-              latest.ownsFullGroup(me.id, tile.colorGroup)
+              (latest.rules.allowBuildWithoutMonopoly || latest.ownsFullGroup(me.id, tile.colorGroup))
             ) {
               latest.buildHouse(tile.id);
               break;
