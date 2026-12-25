@@ -47,6 +47,8 @@ export const GameHUD: React.FC = () => {
     cameraMode,
     muted,
     roomCode,
+    playMode,
+    myPlayerId,
     triggerDiceRoll,
     endTurn,
     payBail,
@@ -64,7 +66,11 @@ export const GameHUD: React.FC = () => {
   const holdTimerRef = useRef<number | null>(null);
 
   const currentPlayer = players[currentPlayerIndex];
-  const isHumanTurn = Boolean(currentPlayer && !currentPlayer.isAI);
+  const isHumanTurn = Boolean(
+    currentPlayer &&
+      !currentPlayer.isAI &&
+      (playMode === 'local' || currentPlayer.id === myPlayerId)
+  );
 
   // Shake-to-Roll mobile accelerometer support
   useEffect(() => {

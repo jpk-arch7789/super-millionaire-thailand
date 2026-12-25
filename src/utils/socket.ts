@@ -1,22 +1,25 @@
 import { io, Socket } from 'socket.io-client';
 
-const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ||
-  (import.meta.env.PROD && typeof window !== 'undefined'
-    ? window.location.origin
-    : typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname}:3001`
-      : 'http://localhost:3001');
+function resolveServerUrl(): string {
+  if (import.meta.env.VITE_SERVER_URL) return import.meta.env.VITE_SERVER_URL;
+  if (typeof window === 'undefined') return 'http://localhost:3001';
+  if (window.location.port === '5173' || window.location.port === '4173') {
+    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  }
+  return window.location.origin;
+}
 
 let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    socket = io(SERVER_URL, {
+    socket = io(resolveServerUrl(), {
       autoConnect: false,
-      transports: ['websocket', 'polling'],
+      path: '/socket.io',
+      transports: ['polling', 'websocket'],
+      timeout: 20000,
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: 12,
       reconnectionDelay: 1000,
     });
   }

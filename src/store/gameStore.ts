@@ -523,7 +523,6 @@ export const useGameStore = create<GameState>((set, get) => {
     createOnlineRoom: (playerName, token) => {
       const socket = getSocket();
       set({ connectionStatus: 'connecting' });
-      socket.connect();
 
       socket.off('room_created');
       socket.off('room_updated');
@@ -531,10 +530,20 @@ export const useGameStore = create<GameState>((set, get) => {
       socket.off('dice_rolled_remote');
       socket.off('reaction_received');
       socket.off('connect_error');
+      socket.off('reconnect_failed');
+      socket.off('connect');
 
+      let failCount = 0;
       socket.on('connect_error', () => {
+        failCount += 1;
+        if (failCount >= 3) {
+          set({ connectionStatus: 'error' });
+          pushLog('⚠️', 'เชื่อมต่อเซิร์ฟเวอร์ออนไลน์ไม่ได้ กรุณาลองใหม่อีกครั้ง', true);
+        }
+      });
+
+      socket.on('reconnect_failed', () => {
         set({ connectionStatus: 'error' });
-        pushLog('⚠️', 'เชื่อมต่อเซิร์ฟเวอร์ออนไลน์ไม่ได้ (ลองเปิดเซิร์ฟเวอร์หรือเล่นโหมดในเครื่องแทน)', true);
       });
 
       socket.on('room_created', ({ roomCode, playerId, players }: { roomCode: string; playerId: string; players: Player[] }) => {
@@ -564,17 +573,25 @@ export const useGameStore = create<GameState>((set, get) => {
         set((s) => ({ reactions: [bubble, ...s.reactions].slice(0, 6) }));
       });
 
-      socket.emit('create_room', {
-        playerName,
-        token,
-        startingCash: get().rules.startingCash,
-      });
+      const emitCreate = () => {
+        socket.emit('create_room', {
+          playerName,
+          token,
+          startingCash: get().rules.startingCash,
+        });
+      };
+
+      if (socket.connected) {
+        emitCreate();
+      } else {
+        socket.once('connect', emitCreate);
+        socket.connect();
+      }
     },
 
     joinOnlineRoom: (roomCode, playerName, token) => {
       const socket = getSocket();
       set({ connectionStatus: 'connecting' });
-      socket.connect();
 
       socket.off('room_joined');
       socket.off('room_updated');
@@ -583,10 +600,20 @@ export const useGameStore = create<GameState>((set, get) => {
       socket.off('reaction_received');
       socket.off('room_error');
       socket.off('connect_error');
+      socket.off('reconnect_failed');
+      socket.off('connect');
 
+      let failCount = 0;
       socket.on('connect_error', () => {
+        failCount += 1;
+        if (failCount >= 3) {
+          set({ connectionStatus: 'error' });
+          pushLog('⚠️', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องออนไลน์ได้', true);
+        }
+      });
+
+      socket.on('reconnect_failed', () => {
         set({ connectionStatus: 'error' });
-        pushLog('⚠️', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องออนไลน์ได้', true);
       });
 
       socket.on('room_error', ({ message }: { message: string }) => {
@@ -621,7 +648,16 @@ export const useGameStore = create<GameState>((set, get) => {
         set((s) => ({ reactions: [bubble, ...s.reactions].slice(0, 6) }));
       });
 
-      socket.emit('join_room', { roomCode: roomCode.trim(), playerName, token });
+      const emitJoin = () => {
+        socket.emit('join_room', { roomCode: roomCode.trim(), playerName, token });
+      };
+
+      if (socket.connected) {
+        emitJoin();
+      } else {
+        socket.once('connect', emitJoin);
+        socket.connect();
+      }
     },
 
     startOnlineMatch: () => {
