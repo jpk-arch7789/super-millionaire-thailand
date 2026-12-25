@@ -13,6 +13,7 @@ export const App: React.FC = () => {
   const phase = useGameStore((s) => s.phase);
   const pendingPurchase = useGameStore((s) => s.pendingPurchase);
   const activeCard = useGameStore((s) => s.activeCard);
+  const cardDraw = useGameStore((s) => s.cardDraw);
   const winner = useGameStore((s) => s.winner);
   const leaveGame = useGameStore((s) => s.leaveGame);
 
@@ -51,8 +52,13 @@ export const App: React.FC = () => {
     }
 
     if (phase === 'action') {
-      if (activeCard) {
-        const t = setTimeout(() => s.dismissCard(), 1100);
+      if (cardDraw && cardDraw.pickedIndex === null) {
+        const t = setTimeout(() => s.pickCardChoice(Math.floor(Math.random() * 3)), 850);
+        return () => clearTimeout(t);
+      }
+
+      if (activeCard || (cardDraw && cardDraw.pickedIndex !== null)) {
+        const t = setTimeout(() => s.dismissCard(), 1200);
         return () => clearTimeout(t);
       }
 
@@ -102,7 +108,7 @@ export const App: React.FC = () => {
       }, 950);
       return () => clearTimeout(t);
     }
-  }, [screen, currentPlayerIndex, phase, pendingPurchase, activeCard, players]);
+  }, [screen, currentPlayerIndex, phase, pendingPurchase, activeCard, cardDraw, players]);
 
   if (screen === 'lobby') {
     return <Lobby />;

@@ -79,22 +79,88 @@ export const PurchaseModal: React.FC = () => {
 };
 
 export const EventCardModal: React.FC = () => {
-  const activeCard = useGameStore((s) => s.activeCard);
+  const cardDraw = useGameStore((s) => s.cardDraw);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
   const playMode = useGameStore((s) => s.playMode);
   const myPlayerId = useGameStore((s) => s.myPlayerId);
+  const pickCardChoice = useGameStore((s) => s.pickCardChoice);
   const dismissCard = useGameStore((s) => s.dismissCard);
 
-  if (!activeCard) return null;
-  const player = players[currentPlayerIndex];
-  if (player?.isAI) return null;
+  const [shuffling, setShuffling] = React.useState(false);
 
-  const canDismiss = playMode === 'local' || player?.id === myPlayerId;
-  const isTreasure = activeCard.deck === 'treasure';
+  React.useEffect(() => {
+    if (cardDraw && cardDraw.pickedIndex === null) {
+      setShuffling(true);
+      const t = setTimeout(() => setShuffling(false), 680);
+      return () => clearTimeout(t);
+    }
+  }, [cardDraw?.deck, cardDraw?.choices]);
+
+  if (!cardDraw) return null;
+  const player = players[currentPlayerIndex];
+  if (player?.isAI && cardDraw.pickedIndex === null) return null;
+
+  const canInteract = !player?.isAI && (playMode === 'local' || player?.id === myPlayerId);
+  const isTreasure = cardDraw.deck === 'treasure';
+  const pickedCard = cardDraw.pickedIndex !== null ? cardDraw.choices[cardDraw.pickedIndex] : null;
+
+  // Stage 1 & 2: Shuffle and Pick 1 of 3 Face-Down Cards!
+  if (!pickedCard) {
+    return (
+      <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className={`w-full max-w-sm rounded-3xl p-5 text-center shadow-2xl border-4 ${
+            isTreasure
+              ? 'bg-gradient-to-b from-amber-50 to-yellow-100 border-amber-400 text-slate-900'
+              : 'bg-gradient-to-b from-orange-50 to-rose-100 border-orange-400 text-slate-900'
+          }`}
+        >
+          <div className="text-xs font-extrabold uppercase tracking-wider text-amber-800">
+            {isTreasure ? '🎁 หีบสมบัติยุคใหม่' : '❓ การ์ดเสี่ยงดวง 2026'}
+          </div>
+          <h3 className="text-lg font-black text-slate-900 mt-1">
+            {shuffling
+              ? 'กำลังสับไพ่...'
+              : canInteract
+                ? 'เลือกหยิบไพ่ 1 ใน 3 ใบ!'
+                : `ลุ้น! ${player?.name} กำลังเลือกไพ่...`}
+          </h3>
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            {canInteract ? 'แตะไพ่ใบที่ถูกโฉลกเพื่อเปิดดูโชคของคุณ' : 'รอดูว่าเพื่อนจะหยิบได้ใบไหน'}
+          </p>
+
+          <div className="grid grid-cols-3 gap-2.5 my-5">
+            {cardDraw.choices.map((c, idx) => (
+              <button
+                key={c.id}
+                disabled={shuffling || !canInteract}
+                onClick={() => pickCardChoice(idx)}
+                className={`aspect-[2/3] rounded-2xl border-[3px] shadow-lg flex flex-col items-center justify-center gap-1.5 transition-all ${
+                  shuffling ? 'animate-card-shuffle' : canInteract ? 'hover:-translate-y-2 active:scale-95 cursor-pointer' : 'opacity-90'
+                } ${
+                  isTreasure
+                    ? 'bg-gradient-to-br from-amber-400 via-yellow-400 to-amber-500 border-white text-amber-950'
+                    : 'bg-gradient-to-br from-orange-500 via-rose-500 to-pink-500 border-white text-white'
+                }`}
+              >
+                <span className="text-3xl drop-shadow">{isTreasure ? '🎁' : '❓'}</span>
+                <span className="text-[11px] font-black bg-black/15 px-2 py-0.5 rounded-full">
+                  ใบที่ {idx + 1}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Stage 3: Revealed Picked Card + Teaser of the other 2 unpicked cards!
+  const unpicked = cardDraw.choices.filter((_, i) => i !== cardDraw.pickedIndex);
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
       <div
         className={`w-full max-w-sm rounded-3xl p-5 text-center shadow-2xl border-4 ${
           isTreasure
@@ -103,20 +169,37 @@ export const EventCardModal: React.FC = () => {
         }`}
       >
         <div className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
-          {isTreasure ? '🎁 การ์ดหีบสมบัติยุคใหม่' : '❓ การ์ดเสี่ยงดวง 2026'}
+          {isTreasure ? '🎁 เปิดหีบสมบัติ!' : '❓ เปิดการ์ดเสี่ยงดวง!'} (ใบที่ {(cardDraw.pickedIndex ?? 0) + 1})
         </div>
-        <div className="text-6xl my-3 animate-bounce">{activeCard.emoji}</div>
-        <h3 className="text-xl font-extrabold text-slate-900">{activeCard.title}</h3>
-        <p className="text-sm text-slate-700 mt-2 leading-relaxed">{activeCard.description}</p>
-        {canDismiss ? (
+        <div className="text-6xl my-3 animate-bounce">{pickedCard.emoji}</div>
+        <h3 className="text-xl font-extrabold text-slate-900">{pickedCard.title}</h3>
+        <p className="text-sm text-slate-700 mt-1.5 leading-relaxed">{pickedCard.description}</p>
+
+        {/* Teaser: show the other 2 unpicked cards so friends can laugh! */}
+        <div className="mt-4 pt-3 border-t border-black/10">
+          <div className="text-[10px] font-bold text-slate-500 mb-1.5">👀 แอบดูอีก 2 ใบที่ไม่ได้เลือก</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {unpicked.map((u) => (
+              <div
+                key={u.id}
+                className="bg-white/65 border border-black/10 rounded-xl p-1.5 text-[10px] text-slate-600 flex items-center gap-1.5 text-left opacity-80"
+              >
+                <span className="text-base shrink-0">{u.emoji}</span>
+                <span className="line-clamp-2 font-semibold leading-tight">{u.title}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {canInteract ? (
           <button
             onClick={dismissCard}
-            className="mt-5 w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-lg active:scale-95"
+            className="mt-4 w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-lg active:scale-95"
           >
             รับทราบ!
           </button>
         ) : (
-          <div className="mt-5 w-full py-2.5 rounded-2xl bg-slate-900/15 text-slate-700 font-bold text-xs">
+          <div className="mt-4 w-full py-2.5 rounded-2xl bg-slate-900/15 text-slate-700 font-bold text-xs">
             รอ {player?.name} กดรับทราบ...
           </div>
         )}

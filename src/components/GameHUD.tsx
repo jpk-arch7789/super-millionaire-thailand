@@ -49,8 +49,10 @@ export const GameHUD: React.FC = () => {
     canRollAgain,
     pendingPurchase,
     activeCard,
+    cardDraw,
     pendingTrade,
     reactions,
+    cashPopups,
     toast,
     cameraMode,
     muted,
@@ -269,6 +271,29 @@ export const GameHUD: React.FC = () => {
         </button>
       </div>
 
+      {/* Floating Cash Popups (+20,000฿ / -15,000฿) */}
+      {cashPopups.length > 0 && (
+        <div className="pointer-events-none fixed left-1/2 top-1/3 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
+          {cashPopups.map((cp) => {
+            const isGain = cp.amount > 0;
+            return (
+              <div
+                key={cp.id}
+                className={`animate-float-cash px-4 py-1.5 rounded-full font-black text-sm shadow-2xl border-2 whitespace-nowrap ${
+                  isGain
+                    ? 'bg-emerald-500 text-white border-emerald-200'
+                    : 'bg-rose-500 text-white border-rose-200'
+                }`}
+              >
+                {isGain ? '🤑 +' : '💸 '}
+                {cp.amount.toLocaleString('th-TH')}฿
+                <span className="text-xs font-bold opacity-90 ml-1.5">({cp.playerName})</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Auto-fading Reaction Bubbles (disappear automatically after 3.5s) */}
       {reactions.length > 0 && (
         <div className="pointer-events-none fixed left-2.5 top-24 z-20 flex flex-col gap-1 items-start max-w-[75%]">
@@ -400,7 +425,7 @@ export const GameHUD: React.FC = () => {
               {phase === 'action' && (
                 <button
                   onClick={endTurn}
-                  disabled={!isHumanTurn || Boolean(pendingPurchase) || Boolean(activeCard)}
+                  disabled={!isHumanTurn || Boolean(pendingPurchase) || Boolean(activeCard) || Boolean(cardDraw)}
                   className="flex-1 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg active:scale-95 transition"
                 >
                   {canRollAgain && !currentPlayer?.inJail ? '✨ ทอยเบิ้ลอีกรอบ!' : 'จบตา (ส่งต่อเพื่อน) ➡️'}

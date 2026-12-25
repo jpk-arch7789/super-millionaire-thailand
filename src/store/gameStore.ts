@@ -35,6 +35,19 @@ export interface PendingPurchase {
   price: number;
 }
 
+export interface CardDrawState {
+  deck: 'chance' | 'treasure';
+  choices: EventCard[];
+  pickedIndex: number | null;
+}
+
+export interface CashPopup {
+  id: string;
+  playerName: string;
+  amount: number;
+  label?: string;
+}
+
 export interface GameState {
   screen: 'lobby' | 'playing' | 'gameover';
   playMode: 'local' | 'online';
@@ -62,12 +75,14 @@ export interface GameState {
 
   pendingPurchase: PendingPurchase | null;
   activeCard: EventCard | null;
+  cardDraw: CardDrawState | null;
   pendingTrade: TradeOffer | null;
   selectedTileId: number | null;
   winner: Player | null;
 
   logs: LogEntry[];
   reactions: ReactionBubble[];
+  cashPopups: CashPopup[];
   toast: { id: string; text: string; emoji: string } | null;
 
   // Camera & UI
@@ -87,6 +102,7 @@ export interface GameState {
   onDiceSettled: (d1: number, d2: number) => void;
   buyProperty: (tileId: number) => void;
   skipPurchase: () => void;
+  pickCardChoice: (index: number) => void;
   dismissCard: () => void;
   endTurn: () => void;
 
@@ -167,6 +183,15 @@ export const useGameStore = create<GameState>((set, get) => {
     }, 3500);
   };
 
+  const spawnCashPopup = (playerName: string, amount: number, label?: string) => {
+    if (amount === 0) return;
+    const id = `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    set((cur) => ({ cashPopups: [{ id, playerName, amount, label }, ...cur.cashPopups].slice(0, 5) }));
+    setTimeout(() => {
+      set((cur) => ({ cashPopups: cur.cashPopups.filter((c) => c.id !== id) }));
+    }, 2200);
+  };
+
   const isLocalOrMyTurn = (): boolean => {
     const s = get();
     if (s.playMode === 'local') return true;
@@ -197,6 +222,7 @@ export const useGameStore = create<GameState>((set, get) => {
             canRollAgain: s.canRollAgain,
             pendingPurchase: s.pendingPurchase,
             activeCard: s.activeCard,
+            cardDraw: s.cardDraw,
             pendingTrade: s.pendingTrade,
             winner: s.winner,
             logs: s.logs.slice(0, 20),
@@ -273,6 +299,7 @@ export const useGameStore = create<GameState>((set, get) => {
     }));
 
     sound.playCash();
+    spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : 'ผ่าน START');
     pushLog(
       '🏁',
       `${player.name} ${exactLanding ? 'ลงพอดีจุด START!' : 'ผ่านจุด START'} รับ ${formatBaht(totalGain)}${
@@ -346,6 +373,7 @@ export const useGameStore = create<GameState>((set, get) => {
           phase: 'action',
         }));
         sound.playFanfare();
+        spawnCashPopup(player.name, pot, 'กองกลางพักรถฟรี!');
         pushLog('🅿️', `${player.name} ตกลานจอดรถฟรี! รับเงินกองกลาง ${formatBaht(pot)}!`, true);
       } else {
         pushLog('🅿️', `${player.name} แวะพักผ่อนที่ลานจอดรถฟรี`);
@@ -380,6 +408,7 @@ export const useGameStore = create<GameState>((set, get) => {
         freeParkingPot: cur.freeParkingPot + finalTax,
         phase: 'action',
       }));
+      spawnCashPopup(player.name, -finalTax, tile.shortName);
       pushLog(
         tile.emoji,
         `${player.name} จ่าย${tile.name} ${formatBaht(finalTax)}${hasCrown ? ' (ลด 50% จากมงกุฎซุปเปอร์เศรษฐี)' : ''}`,
@@ -391,10 +420,18 @@ export const useGameStore = create<GameState>((set, get) => {
 
     if (tile.type === 'chance' || tile.type === 'treasure') {
       const deck = tile.type === 'chance' ? CHANCE_CARDS : TREASURE_CARDS;
-      const card = deck[Math.floor(Math.random() * deck.length)];
-      sound.playFanfare();
-      set({ activeCard: card, phase: 'action' });
-      pushLog(card.emoji, `${player.name} เปิดการ์ด${tile.type === 'chance' ? 'เสี่ยงดวง' : 'หีบสมบัติ'}: "${card.title}"`);
+      const shuffled = [...deck].sort(() => Math.random() - 0.5);
+      const choices = shuffled.slice(0, 3);
+      sound.playCardFlip();
+      set({
+        cardDraw: { deck: tile.type, choices, pickedIndex: null },
+        activeCard: null,
+        phase: 'action',
+      });
+      pushLog(
+        tile.type === 'chance' ? '❓' : '🎁',
+        `${player.name} กำลังสับไพ่${tile.type === 'chance' ? 'เสี่ยงดวง' : 'หีบสมบัติ'} 3 ใบ...`
+      );
       broadcastSync();
       return;
     }
@@ -451,6 +488,8 @@ export const useGameStore = create<GameState>((set, get) => {
       phase: 'action',
     }));
     sound.playAlert();
+    spawnCashPopup(player.name, -rent, `ค่าผ่านทาง ${tile.shortName}`);
+    spawnCashPopup(owner.name, rent, `รับค่าเช่า ${tile.shortName}`);
     pushLog('💸', `${player.name} จ่ายค่าผ่านทาง ${tile.name} ให้ ${owner.name} จำนวน ${formatBaht(rent)}!`, true);
     broadcastSync();
   };
@@ -482,12 +521,14 @@ export const useGameStore = create<GameState>((set, get) => {
 
     pendingPurchase: null,
     activeCard: null,
+    cardDraw: null,
     pendingTrade: null,
     selectedTileId: null,
     winner: null,
 
     logs: [],
     reactions: [],
+    cashPopups: [],
     toast: null,
 
     cameraMode: 'overview',
@@ -534,11 +575,13 @@ export const useGameStore = create<GameState>((set, get) => {
         canRollAgain: false,
         pendingPurchase: null,
         activeCard: null,
+        cardDraw: null,
         pendingTrade: null,
         selectedTileId: null,
         winner: null,
         logs: [makeLog('🎲', `เริ่มเกมซุปเปอร์เศรษฐีทั่วไทย! แจกทุนเริ่มต้นคนละ ${formatBaht(rules.startingCash)}`)],
         reactions: [],
+        cashPopups: [],
       });
       sound.playFanfare();
     },
@@ -829,6 +872,7 @@ export const useGameStore = create<GameState>((set, get) => {
         pendingPurchase: null,
       }));
       sound.playCash();
+      spawnCashPopup(player.name, -tile.price, `ซื้อ ${tile.shortName}`);
       pushLog('📜', `${player.name} ซื้อโฉนด ${tile.name} ราคา ${formatBaht(tile.price)}!`, true);
       checkTreasuresForPlayer(player.id);
       broadcastSync();
@@ -846,17 +890,40 @@ export const useGameStore = create<GameState>((set, get) => {
       broadcastSync();
     },
 
+    pickCardChoice: (index) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      if (!s.cardDraw || s.cardDraw.pickedIndex !== null) return;
+      const chosen = s.cardDraw.choices[index];
+      if (!chosen) return;
+      const player = s.players[s.currentPlayerIndex];
+      sound.playFanfare();
+      set({
+        cardDraw: { ...s.cardDraw, pickedIndex: index },
+        activeCard: chosen,
+      });
+      pushLog(
+        chosen.emoji,
+        `${player?.name} หยิบได้การ์ด "${chosen.title}"!`
+      );
+      broadcastSync();
+    },
+
     dismissCard: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
-      const card = s.activeCard;
+      const card =
+        s.activeCard ||
+        (s.cardDraw && s.cardDraw.pickedIndex !== null
+          ? s.cardDraw.choices[s.cardDraw.pickedIndex]
+          : null);
       const player = s.players[s.currentPlayerIndex];
       if (!card || !player) {
-        set({ activeCard: null });
+        set({ activeCard: null, cardDraw: null });
         return;
       }
 
-      set({ activeCard: null });
+      set({ activeCard: null, cardDraw: null });
       const eff = card.effect;
 
       if (eff.type === 'cash') {
@@ -864,12 +931,14 @@ export const useGameStore = create<GameState>((set, get) => {
           players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash + eff.amount } : p)),
         }));
         sound.playCash();
+        spawnCashPopup(player.name, eff.amount, card.title.slice(0, 18));
       } else if (eff.type === 'pay_to_pot') {
         set((cur) => ({
           players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash - eff.amount } : p)),
           freeParkingPot: cur.freeParkingPot + eff.amount,
         }));
         sound.playAlert();
+        spawnCashPopup(player.name, -eff.amount, card.title.slice(0, 18));
       } else if (eff.type === 'collect_from_all') {
         const activeOthers = s.players.filter((p) => p.id !== player.id && !p.bankrupt);
         const totalCollected = activeOthers.length * eff.amount;
@@ -881,6 +950,7 @@ export const useGameStore = create<GameState>((set, get) => {
           }),
         }));
         sound.playCash();
+        spawnCashPopup(player.name, totalCollected, 'เก็บเงินเพื่อน!');
       } else if (eff.type === 'get_out_of_jail') {
         set((cur) => ({
           players: cur.players.map((p) =>
@@ -936,7 +1006,7 @@ export const useGameStore = create<GameState>((set, get) => {
     endTurn: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
-      if (s.phase !== 'action' || s.pendingPurchase || s.activeCard) return;
+      if (s.phase !== 'action' || s.pendingPurchase || s.activeCard || s.cardDraw) return;
 
       const currentPlayer = s.players[s.currentPlayerIndex];
       if (!currentPlayer) return;
@@ -1139,6 +1209,7 @@ export const useGameStore = create<GameState>((set, get) => {
         ),
       }));
       sound.playCash();
+      spawnCashPopup(player.name, amount, 'กู้ธนาคาร');
       pushLog('🏦', `${player.name} กู้เงินธนาคาร ${formatBaht(amount)} (ดอกเบี้ย 10%/รอบ)`, true);
       broadcastSync();
     },
