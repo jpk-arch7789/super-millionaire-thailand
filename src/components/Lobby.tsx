@@ -22,11 +22,13 @@ export const Lobby: React.FC = () => {
     startLocalGame,
     createOnlineRoom,
     joinOnlineRoom,
+    tryAutoReconnect,
     startOnlineMatch,
     roomCode,
     players,
     isHost,
     connectionStatus,
+    reconnectMessage,
   } = useGameStore();
 
   const [tab, setTab] = useState<'local' | 'online'>('local');
@@ -39,15 +41,17 @@ export const Lobby: React.FC = () => {
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Auto-detect ?room=XXXXXX when opened from a LINE invite link
+  // Auto-detect ?room=XXXXXX from LINE invite link OR auto-reconnect to saved active room!
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
     if (code) {
       setTab('online');
       setJoinCode(code.toUpperCase());
+    } else {
+      tryAutoReconnect();
     }
-  }, []);
+  }, [tryAutoReconnect]);
 
   const handleStartLocal = () => {
     const aiNames = ['น้องมะลิ', 'พี่สมชาย', 'คุณนายฟ้า', 'เสี่ยป๋อง', 'เจ๊หมวย'];
@@ -104,14 +108,19 @@ export const Lobby: React.FC = () => {
               <BookOpen className="w-3 h-3" /> กติกา
             </button>
             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-semibold">
-              <Sparkles className="w-3 h-3" /> รุ่นคลาสสิค 3D • ท่องเที่ยวทั่วไทย
+              <Sparkles className="w-3 h-3" /> รุ่นคลาสสิค 2D • ท่องเที่ยวทั่วไทย
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent">
               ซุปเปอร์เศรษฐี
             </h1>
             <p className="text-[11px] text-slate-300">
-              ลูกเต๋า 3D ฟิสิกส์จริง • โฉนดทั่วไทย • สมบัติ 8 ภาค • กู้ธนาคารครบ
+              เบา ลื่น ประหยัดแบต • เซียมซี • หีบสมบัติ 3 ใบ • กู้ธนาคารครบ
             </p>
+            {reconnectMessage && (
+              <div className="mt-2 px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold animate-pulse">
+                🔄 {reconnectMessage}
+              </div>
+            )}
           </div>
 
           {/* Mode Switcher */}

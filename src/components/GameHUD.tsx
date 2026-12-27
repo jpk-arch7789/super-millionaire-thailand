@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Camera,
   ChevronDown,
   ChevronUp,
   Dices,
+  FastForward,
   Handshake,
   HelpCircle,
   Landmark,
   LogOut,
   MapPin,
   Maximize2,
+  ReceiptText,
   ScrollText,
   Smile,
   Sparkles,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
+import { CashTransferOverlay } from './CashTransferOverlay';
+import { LedgerModal } from './LedgerModal';
 import {
   BankModal,
   BuildPromptModal,
@@ -48,32 +51,28 @@ export const GameHUD: React.FC = () => {
     freeParkingPot,
     activeFestival,
     canRollAgain,
-    pendingPurchase,
-    pendingBuild,
-    activeCard,
-    cardDraw,
     pendingTrade,
     reactions,
     cashPopups,
     toast,
-    cameraMode,
+    turnBanner,
     muted,
     roomCode,
     playMode,
     myPlayerId,
+    isHost,
     triggerDiceRoll,
-    endTurn,
     payBail,
     useJailCard,
     respondTrade,
     sendReaction,
-    toggleCameraMode,
-    triggerCameraCommand,
+    triggerBoardCommand,
     toggleMute,
     leaveGame,
+    skipDisconnectedTurn,
   } = useGameStore();
 
-  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules'>('none');
+  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules' | 'ledger'>('none');
   const [showReactions, setShowReactions] = useState(false);
   const [topMinimized, setTopMinimized] = useState(false);
   const [dockMinimized, setDockMinimized] = useState(false);
@@ -86,6 +85,8 @@ export const GameHUD: React.FC = () => {
       !currentPlayer.isAI &&
       (playMode === 'local' || currentPlayer.id === myPlayerId)
   );
+  const isNegativeCashBlocked = Boolean(isHumanTurn && phase === 'action' && currentPlayer && currentPlayer.cash < 0);
+  const isActivePlayerOffline = Boolean(playMode === 'online' && currentPlayer && currentPlayer.connected === false);
 
   // Shake-to-Roll mobile accelerometer support
   useEffect(() => {
@@ -129,10 +130,12 @@ export const GameHUD: React.FC = () => {
 
   return (
     <>
-      {/* TOP BAR (Compact, Non-Overflowing, Minimizable + Tap Player to Zoom to Friend!) */}
+      {/* Flying Cash / Coin Transfer Overlay */}
+      <CashTransferOverlay />
+
+      {/* TOP BAR (Player Wallet Cards + Minimizable + Tap to Zoom to Friend) */}
       <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 p-2 flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-1.5">
-          {/* Player Strip (or minimized active player chip) */}
           {topMinimized ? (
             <button
               onClick={() => setTopMinimized(false)}
@@ -148,21 +151,24 @@ export const GameHUD: React.FC = () => {
               {players.map((p, idx) => {
                 const active = idx === currentPlayerIndex;
                 const tileName = BOARD_TILES[p.position]?.shortName || 'START';
+                const offline = playMode === 'online' && p.connected === false;
                 return (
                   <button
                     key={p.id}
-                    onClick={() => triggerCameraCommand('focus_tile', p.position)}
+                    id={`cash-target-${p.id}`}
+                    onClick={() => triggerBoardCommand('focus_tile', p.position)}
                     title={`กดเพื่อซูมดูตำแหน่งของ ${p.name}`}
                     className={`text-left px-2.5 py-1 rounded-2xl backdrop-blur-md border transition shrink-0 active:scale-95 ${
                       active
                         ? 'bg-amber-400/95 text-slate-950 border-white shadow-md'
-                        : 'bg-slate-900/75 text-white border-white/15'
+                        : 'bg-slate-900/78 text-white border-white/15'
                     } ${p.bankrupt ? 'opacity-40 line-through' : ''}`}
                   >
                     <div className="flex items-center gap-1 text-[11px] font-bold">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
                       <span className="truncate max-w-[64px]">{p.name}</span>
                       {p.inJail && <span>🚔</span>}
+                      {offline && <span className="text-[9px] text-rose-500 font-black">•หลุด</span>}
                     </div>
                     <div className={`text-[11px] font-extrabold leading-tight ${p.cash < 0 ? 'text-rose-500' : ''}`}>
                       {p.cash.toLocaleString('th-TH')}฿
@@ -209,7 +215,7 @@ export const GameHUD: React.FC = () => {
           </div>
         </div>
 
-        {/* Ultra-slim Status Row (only when top bar is expanded) */}
+        {/* Ultra-slim Status Row */}
         {!topMinimized && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <div className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold backdrop-blur-md shrink-0">
@@ -228,48 +234,49 @@ export const GameHUD: React.FC = () => {
           </div>
         )}
 
+        {/* Turn Banner (when it's your turn or double roll!) */}
+        {turnBanner && (
+          <div
+            key={turnBanner.id}
+            className="self-center px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 text-xs font-black shadow-xl border-2 border-white animate-bounce"
+          >
+            {turnBanner.text}
+          </div>
+        )}
+
         {/* Auto-fading Toast */}
-        {toast && (
+        {toast && !turnBanner && (
           <div
             key={toast.id}
-            className="self-center px-3.5 py-1 rounded-full bg-slate-950/85 border border-amber-300/50 text-amber-100 text-[11px] font-semibold shadow-lg backdrop-blur-md max-w-[92%] text-center transition-opacity"
+            className="self-center px-3.5 py-1 rounded-full bg-slate-950/85 border border-amber-300/50 text-amber-100 text-[11px] font-semibold shadow-lg backdrop-blur-md max-w-[92%] text-center"
           >
             {toast.emoji} {toast.text}
           </div>
         )}
       </div>
 
-      {/* Floating Compact One-Thumb 3D Zoom & Camera Controls */}
+      {/* Floating Compact One-Thumb 2D Zoom Controls */}
       <div className="pointer-events-auto fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-slate-900/70 backdrop-blur-md border border-white/15 p-1 rounded-2xl shadow-lg">
         <button
-          onClick={() => triggerCameraCommand('zoom_in')}
+          onClick={() => triggerBoardCommand('zoom_in')}
           title="ซูมเข้าใกล้"
           className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
         >
           <ZoomIn className="w-4 h-4 text-amber-300" />
         </button>
         <button
-          onClick={() => triggerCameraCommand('zoom_out')}
+          onClick={() => triggerBoardCommand('zoom_out')}
           title="ซูมออก"
           className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
         >
           <ZoomOut className="w-4 h-4 text-amber-300" />
         </button>
         <button
-          onClick={() => triggerCameraCommand('reset')}
+          onClick={() => triggerBoardCommand('reset')}
           title="ดูทั้งกระดาน"
           className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
         >
           <Maximize2 className="w-3.5 h-3.5 text-emerald-300" />
-        </button>
-        <button
-          onClick={toggleCameraMode}
-          title={cameraMode === 'follow' ? 'โหมดตามตัวหมาก' : 'โหมดอิสระ'}
-          className={`w-8 h-8 rounded-xl active:scale-90 flex items-center justify-center ${
-            cameraMode === 'follow' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-200'
-          }`}
-        >
-          <Camera className="w-3.5 h-3.5" />
         </button>
       </div>
 
@@ -296,13 +303,13 @@ export const GameHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Auto-fading Reaction Bubbles (disappear automatically after 3.5s) */}
+      {/* Auto-fading Reaction Bubbles */}
       {reactions.length > 0 && (
         <div className="pointer-events-none fixed left-2.5 top-24 z-20 flex flex-col gap-1 items-start max-w-[75%]">
           {reactions.slice(0, 2).map((r) => (
             <div
               key={r.id}
-              className="px-2.5 py-1 rounded-2xl bg-white/92 text-slate-900 text-[11px] font-bold shadow-lg flex items-center gap-1.5 border border-amber-300"
+              className="px-2.5 py-1 rounded-2xl bg-white/95 text-slate-900 text-[11px] font-bold shadow-lg flex items-center gap-1.5 border border-amber-300"
             >
               <span className="text-sm">{r.emoji}</span>
               <span className="truncate">{r.playerName}: {r.text}</span>
@@ -311,7 +318,7 @@ export const GameHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Incoming Trade Notification (only shown to recipient in online mode) */}
+      {/* Incoming Trade Notification */}
       {pendingTrade && (playMode === 'local' || pendingTrade.toPlayerId === myPlayerId) && (
         <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-sm bg-white text-slate-900 rounded-2xl p-3.5 shadow-2xl border-2 border-blue-400 space-y-2">
           <div className="font-extrabold text-sm">🤝 มีข้อเสนอแลกเปลี่ยนใหม่!</div>
@@ -330,10 +337,9 @@ export const GameHUD: React.FC = () => {
         </div>
       )}
 
-      {/* BOTTOM MINIMIZABLE DOCK */}
+      {/* BOTTOM MINIMIZABLE DOCK (Auto-Turn: No End Turn Button!) */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-20 p-2.5 flex flex-col items-center">
         <div className="w-full max-w-md flex flex-col gap-1.5">
-          {/* Reaction Picker Popup */}
           {showReactions && !dockMinimized && (
             <div className="pointer-events-auto grid grid-cols-2 gap-1.5 bg-slate-900/95 p-2 rounded-2xl border border-white/15 shadow-xl">
               {REACTIONS.map((r) => (
@@ -369,7 +375,6 @@ export const GameHUD: React.FC = () => {
             </button>
           </div>
 
-          {/* Main Action Card */}
           <div className="pointer-events-auto bg-slate-900/88 backdrop-blur-xl border border-white/15 rounded-3xl p-2.5 shadow-2xl space-y-2">
             {/* Jail Quick Actions */}
             {!dockMinimized && isHumanTurn && phase === 'idle' && currentPlayer?.inJail && (
@@ -391,7 +396,17 @@ export const GameHUD: React.FC = () => {
               </div>
             )}
 
-            {/* Primary Roll / End Turn Button (always visible even when minimized!) */}
+            {/* Host Rescue Button if active player disconnected */}
+            {isActivePlayerOffline && isHost && (
+              <button
+                onClick={skipDisconnectedTurn}
+                className="w-full py-2 rounded-xl bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow"
+              >
+                <FastForward className="w-3.5 h-3.5" /> {currentPlayer?.name} เน็ตหลุด — กดข้ามตาชั่วคราว
+              </button>
+            )}
+
+            {/* Primary Auto-Turn Roll Bar */}
             <div className="flex items-center gap-2">
               {phase === 'idle' && (
                 <button
@@ -410,68 +425,82 @@ export const GameHUD: React.FC = () => {
                   <Dices className="w-5 h-5 relative z-10 shrink-0" />
                   <span className="relative z-10 truncate">
                     {!isHumanTurn
-                      ? `รอ ${currentPlayer?.name} ทอย...`
+                      ? `รอ ${currentPlayer?.name} ทอยลูกเต๋า...`
                       : chargePower > 0
-                        ? 'ปล่อยนิ้วเพื่อโยนลูกเต๋า!'
-                        : 'กดค้าง / เขย่าเพื่อทอยลูกเต๋า 3D'}
+                        ? 'ปล่อยนิ้วเพื่อทอยเลย!'
+                        : 'แตะ / เขย่าเพื่อทอยลูกเต๋า!'}
                   </span>
                 </button>
               )}
 
               {(phase === 'rolling' || phase === 'moving') && (
                 <div className="flex-1 py-2.5 rounded-2xl bg-slate-800 text-amber-300 font-extrabold text-xs sm:text-sm text-center animate-pulse">
-                  {phase === 'rolling' ? '🎲 ลูกเต๋า 3D กำลังกลิ้ง...' : `🏃 กำลังเดิน ${dice[0] + dice[1]} ช่อง...`}
+                  {phase === 'rolling' ? '🎲 กำลังทอยลูกเต๋า...' : `🏃 กำลังเดิน ${dice[0] + dice[1]} ช่อง...`}
                 </div>
               )}
 
-              {phase === 'action' && (
+              {phase === 'action' && isNegativeCashBlocked && (
                 <button
-                  onClick={endTurn}
-                  disabled={!isHumanTurn || Boolean(pendingPurchase) || Boolean(pendingBuild) || Boolean(activeCard) || Boolean(cardDraw)}
-                  className="flex-1 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg active:scale-95 transition"
+                  onClick={() => setOpenModal('bank')}
+                  className="flex-1 py-2.5 rounded-2xl bg-rose-600 text-white font-extrabold text-xs sm:text-sm shadow-lg animate-pulse"
                 >
-                  {canRollAgain && !currentPlayer?.inJail ? '✨ ทอยเบิ้ลอีกรอบ!' : 'จบตา (ส่งต่อเพื่อน) ➡️'}
+                  ⚠️ เงินติดลบ! กดเปิดธนาคารเพื่อกู้/จำนอง
                 </button>
+              )}
+
+              {phase === 'action' && !isNegativeCashBlocked && (
+                <div className="flex-1 py-2.5 rounded-2xl bg-slate-800/90 text-emerald-300 font-bold text-xs text-center">
+                  {canRollAgain && !currentPlayer?.inJail
+                    ? '✨ ออกเบิ้ล! กำลังเตรียมทอยต่อ...'
+                    : '⏳ กำลังสลับตาอัตโนมัติ...'}
+                </div>
               )}
             </div>
 
-            {/* Quick Drawer Buttons (hidden when minimized!) */}
+            {/* 6-Button Compact Quick Drawer (including Personal Ledger!) */}
             {!dockMinimized && (
-              <div className="grid grid-cols-5 gap-1">
+              <div className="grid grid-cols-6 gap-1">
                 <button
                   onClick={() => setOpenModal('deeds')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[10px] font-semibold"
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
                 >
                   <ScrollText className="w-4 h-4 text-emerald-300" />
                   โฉนด
                 </button>
                 <button
                   onClick={() => setOpenModal('bank')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[10px] font-semibold"
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
                 >
                   <Landmark className="w-4 h-4 text-amber-300" />
                   ธนาคาร
                 </button>
                 <button
+                  onClick={() => setOpenModal('ledger')}
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
+                >
+                  <ReceiptText className="w-4 h-4 text-teal-300" />
+                  บัญชี
+                </button>
+                <button
                   onClick={() => setOpenModal('treasures')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[10px] font-semibold"
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
                 >
                   <Sparkles className="w-4 h-4 text-yellow-300" />
                   สมบัติ
                 </button>
                 <button
                   onClick={() => setOpenModal('trade')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[10px] font-semibold"
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
                 >
                   <Handshake className="w-4 h-4 text-sky-300" />
-                  แลกโฉนด
+                  แลก
                 </button>
                 <button
                   onClick={() => setShowReactions((v) => !v)}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[10px] font-semibold"
+                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
                 >
                   <Smile className="w-4 h-4 text-pink-300" />
-                  แซวเพื่อน
+                  แซว
                 </button>
               </div>
             )}
@@ -486,6 +515,7 @@ export const GameHUD: React.FC = () => {
       <TileDeedModal />
       <BankModal open={openModal === 'bank'} onClose={() => setOpenModal('none')} />
       <DeedsWalletModal open={openModal === 'deeds'} onClose={() => setOpenModal('none')} />
+      <LedgerModal open={openModal === 'ledger'} onClose={() => setOpenModal('none')} />
       <TreasuresModal open={openModal === 'treasures'} onClose={() => setOpenModal('none')} />
       <TradeModal open={openModal === 'trade'} onClose={() => setOpenModal('none')} />
       <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />

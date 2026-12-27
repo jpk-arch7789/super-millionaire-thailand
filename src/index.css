@@ -76,6 +76,41 @@
   animation: stickDrop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes diceTumble {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-16px) rotate(-140deg) scale(1.12); }
+  50% { transform: translateY(4px) rotate(-260deg) scale(0.94); }
+  75% { transform: translateY(-9px) rotate(-330deg) scale(1.06); }
+  100% { transform: translateY(0) rotate(-360deg) scale(1); }
+}
+
+@keyframes cashFly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(calc(var(--tx) * 0.15), calc(var(--ty) * 0.15 - 22px), 0) scale(1.15);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(calc(var(--tx) * 0.92), calc(var(--ty) * 0.92 - 8px), 0) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(var(--tx), var(--ty), 0) scale(0.6);
+  }
+}
+
+.animate-dice-tumble {
+  animation: diceTumble 0.42s ease-in-out infinite;
+}
+
+.animate-cash-fly {
+  animation: cashFly 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 html,
 body,
 #root {

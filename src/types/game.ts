@@ -45,6 +45,7 @@ export interface Player {
   color: string;
   token: TokenStyle;
   isAI: boolean;
+  connected?: boolean;
   position: number;
   lapsCompleted: number;
   cash: number;
@@ -120,6 +121,26 @@ export interface ReactionBubble {
   emoji: string;
   text: string;
   timestamp: number;
+}
+
+export interface TransactionRecord {
+  id: string;
+  playerId: string;
+  round: number;
+  amount: number; // positive = income, negative = expense
+  balanceAfter: number;
+  description: string;
+  emoji: string;
+  counterparty?: string;
+  timestamp: number;
+}
+
+export interface CashTransferEvent {
+  id: string;
+  fromId: string; // playerId | 'bank' | 'pot'
+  toId: string;   // playerId | 'bank' | 'pot'
+  amount: number;
+  label?: string;
 }
 
 export interface GameRules {

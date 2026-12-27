@@ -1,15 +1,9 @@
 import { create } from 'zustand';
-import {
-  BOARD_TILES,
-  getGroupTileIds,
-} from '../data/boardData';
-import {
-  CHANCE_CARDS,
-  FESTIVAL_EVENTS,
-  TREASURE_CARDS,
-} from '../data/cardsData';
+import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
+import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
+  CashTransferEvent,
   ColorGroup,
   EventCard,
   FestivalEvent,
@@ -19,9 +13,16 @@ import {
   ReactionBubble,
   TokenStyle,
   TradeOffer,
+  TransactionRecord,
 } from '../types/game';
 import { sound } from '../utils/sound';
-import { getSocket } from '../utils/socket';
+import { disconnectSocket, getSocket } from '../utils/socket';
+import {
+  clearActiveRoomSession,
+  getOrCreateClientId,
+  loadActiveRoomSession,
+  saveActiveRoomSession,
+} from '../utils/session';
 
 export interface LogEntry {
   id: string;
@@ -58,8 +59,10 @@ export interface GameState {
   playMode: 'local' | 'online';
   roomCode: string | null;
   myPlayerId: string | null;
+  hostId: string | null;
   isHost: boolean;
   connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'error';
+  reconnectMessage: string | null;
 
   rules: GameRules;
   players: Player[];
@@ -71,7 +74,7 @@ export interface GameState {
   freeParkingPot: number;
   activeFestival: FestivalEvent | null;
 
-  phase: 'idle' | 'rolling' | 'moving' | 'action' | 'ended';
+  phase: 'idle' | 'rolling' | 'moving' | 'action';
   dice: [number, number];
   rollTrigger: number;
   rollPower: number;
@@ -88,13 +91,15 @@ export interface GameState {
   winner: Player | null;
 
   logs: LogEntry[];
+  transactions: TransactionRecord[];
   reactions: ReactionBubble[];
   cashPopups: CashPopup[];
+  cashTransfers: CashTransferEvent[];
   toast: { id: string; text: string; emoji: string } | null;
+  turnBanner: { id: string; text: string } | null;
 
-  // Camera & UI
-  cameraMode: 'follow' | 'overview';
-  cameraCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
+  // 2D Board View Controls
+  boardCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
   muted: boolean;
 
   // Actions
@@ -102,8 +107,10 @@ export interface GameState {
   startLocalGame: (configs: { name: string; token: TokenStyle; color: string; isAI: boolean }[]) => void;
   createOnlineRoom: (playerName: string, token: TokenStyle) => void;
   joinOnlineRoom: (roomCode: string, playerName: string, token: TokenStyle) => void;
+  tryAutoReconnect: () => void;
   startOnlineMatch: () => void;
   leaveGame: () => void;
+  skipDisconnectedTurn: () => void;
 
   triggerDiceRoll: (power?: number) => void;
   onDiceSettled: (d1: number, d2: number) => void;
@@ -132,8 +139,7 @@ export interface GameState {
   sendReaction: (emoji: string, text: string) => void;
 
   setSelectedTileId: (tileId: number | null) => void;
-  toggleCameraMode: () => void;
-  triggerCameraCommand: (type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile', tileId?: number) => void;
+  triggerBoardCommand: (type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile', tileId?: number) => void;
   toggleMute: () => void;
 
   // Helpers
@@ -171,7 +177,16 @@ function formatBaht(n: number): string {
   return `${n.toLocaleString('th-TH')}฿`;
 }
 
+let autoTurnTimer: number | null = null;
+
 export const useGameStore = create<GameState>((set, get) => {
+  const clearAutoTurnTimer = () => {
+    if (autoTurnTimer !== null) {
+      window.clearTimeout(autoTurnTimer);
+      autoTurnTimer = null;
+    }
+  };
+
   const pushLog = (emoji: string, text: string, showToast = false) => {
     const toastId = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     set((s) => ({
@@ -185,6 +200,17 @@ export const useGameStore = create<GameState>((set, get) => {
     }
   };
 
+  const showTurnBanner = (text: string, withVibrate = false) => {
+    const id = `tb-${Date.now()}`;
+    set({ turnBanner: { id, text } });
+    if (withVibrate) {
+      sound.playYourTurn();
+    }
+    setTimeout(() => {
+      set((s) => (s.turnBanner?.id === id ? { turnBanner: null } : {}));
+    }, 2200);
+  };
+
   const addReactionBubble = (bubble: ReactionBubble) => {
     set((cur) => ({ reactions: [bubble, ...cur.reactions].slice(0, 4) }));
     setTimeout(() => {
@@ -195,10 +221,57 @@ export const useGameStore = create<GameState>((set, get) => {
   const spawnCashPopup = (playerName: string, amount: number, label?: string) => {
     if (amount === 0) return;
     const id = `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((cur) => ({ cashPopups: [{ id, playerName, amount, label }, ...cur.cashPopups].slice(0, 5) }));
+    set((cur) => ({ cashPopups: [{ id, playerName, amount, label }, ...cur.cashPopups].slice(0, 4) }));
     setTimeout(() => {
       set((cur) => ({ cashPopups: cur.cashPopups.filter((c) => c.id !== id) }));
-    }, 2200);
+    }, 2100);
+  };
+
+  const emitCashTransfer = (fromId: string, toId: string, amount: number, label?: string) => {
+    if (amount <= 0) return;
+    const transfer: CashTransferEvent = {
+      id: `ct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fromId,
+      toId,
+      amount,
+      label,
+    };
+    set((cur) => ({ cashTransfers: [...cur.cashTransfers, transfer].slice(-6) }));
+    setTimeout(() => {
+      set((cur) => ({ cashTransfers: cur.cashTransfers.filter((t) => t.id !== transfer.id) }));
+    }, 1150);
+
+    const s = get();
+    if (s.playMode === 'online' && s.roomCode) {
+      const socket = getSocket();
+      if (socket.connected) {
+        socket.emit('cash_transfer', { roomCode: s.roomCode, transfer });
+      }
+    }
+  };
+
+  const recordTransaction = (
+    playerId: string,
+    amount: number,
+    emoji: string,
+    description: string,
+    counterparty?: string
+  ) => {
+    if (amount === 0) return;
+    const s = get();
+    const player = s.players.find((p) => p.id === playerId);
+    const rec: TransactionRecord = {
+      id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      playerId,
+      round: s.roundNumber,
+      amount,
+      balanceAfter: player?.cash ?? 0,
+      description,
+      emoji,
+      counterparty,
+      timestamp: Date.now(),
+    };
+    set((cur) => ({ transactions: [rec, ...cur.transactions].slice(0, 200) }));
   };
 
   const isLocalOrMyTurn = (): boolean => {
@@ -236,11 +309,43 @@ export const useGameStore = create<GameState>((set, get) => {
             cardDraw: s.cardDraw,
             pendingTrade: s.pendingTrade,
             winner: s.winner,
-            logs: s.logs.slice(0, 20),
+            logs: s.logs.slice(0, 25),
+            transactions: s.transactions.slice(0, 120),
           },
         });
       }
     }
+  };
+
+  // Automatically advance turn (or trigger immediate Double Roll!) once no modal is blocking and cash >= 0
+  const scheduleAutoNextTurn = (delayMs = 950) => {
+    clearAutoTurnTimer();
+    const check = () => {
+      const s = get();
+      if (s.screen !== 'playing' || s.phase !== 'action') return;
+      if (!isLocalOrMyTurn()) return;
+      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw) return;
+
+      const cur = s.players[s.currentPlayerIndex];
+      if (!cur) return;
+
+      // If cash is negative, pause so player can borrow from Bank / Mortgage / Declare Bankruptcy
+      if (cur.cash < 0 && !cur.bankrupt) {
+        pushLog('⚠️', `${cur.name} เงินสดติดลบ! กรุณากู้เงินธนาคารหรือจำนองโฉนดก่อน`, true);
+        return;
+      }
+
+      if (s.canRollAgain && !cur.inJail && !cur.bankrupt) {
+        set({ phase: 'idle', canRollAgain: false, buildableTileId: null, pendingBuild: null });
+        showTurnBanner('✨ ออกเบิ้ล! ทอยต่อเลย!', !cur.isAI);
+        broadcastSync();
+        return;
+      }
+
+      get().endTurn();
+    };
+
+    autoTurnTimer = window.setTimeout(check, delayMs);
   };
 
   const checkTreasuresForPlayer = (playerId: string) => {
@@ -272,7 +377,7 @@ export const useGameStore = create<GameState>((set, get) => {
         const tr = REGIONAL_TREASURES.find((t) => t.group === g);
         if (tr) {
           sound.playFanfare();
-          pushLog(tr.emoji, `${player.name} ปลดล็อกสมบัติประจำภาค "${tr.name}"! (${tr.bonusDescription})`, true);
+          pushLog(tr.emoji, `${player.name} ปลดล็อกสมบัติ "${tr.name}"! (${tr.bonusDescription})`, true);
         }
       }
     }
@@ -286,7 +391,7 @@ export const useGameStore = create<GameState>((set, get) => {
     const hasBrownTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('brown');
     const baseBonus = exactLanding ? 40000 : 20000;
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
-    let totalGain = baseBonus + treasureBonus;
+    const totalGain = baseBonus + treasureBonus;
 
     let loanInterest = 0;
     let newLoanRounds = player.loanRoundsLeft;
@@ -310,21 +415,19 @@ export const useGameStore = create<GameState>((set, get) => {
       ),
     }));
 
-    const nextLap = (player.lapsCompleted ?? 0) + 1;
-    const unlockText =
-      nextLap <= 4
-        ? ` • ปลดล็อกสร้างได้สูงสุด ${nextLap} บ้าน!`
-        : nextLap === 5
-          ? ' • ปลดล็อกสร้างโรงแรม 🏨 ได้แล้ว!'
-          : '';
+    recordTransaction(playerId, totalGain, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
+    if (loanInterest > 0) {
+      recordTransaction(playerId, -loanInterest, '🏦', 'หักดอกเบี้ยเงินกู้ธนาคาร', 'ธนาคาร');
+    }
 
     sound.playCash();
-    spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : `รอบที่ ${nextLap + 1}`);
+    emitCashTransfer('bank', playerId, totalGain, 'ผ่าน START');
+    spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : 'ผ่าน START');
     pushLog(
       '🏁',
       `${player.name} ${exactLanding ? 'ลงพอดีจุด START!' : 'ผ่านจุด START'} รับ ${formatBaht(totalGain)}${
-        loanInterest > 0 ? ` (หักดอกเบี้ยเงินกู้ -${formatBaht(loanInterest)})` : ''
-      }${unlockText}`,
+        loanInterest > 0 ? ` (หักดอกเบี้ย -${formatBaht(loanInterest)})` : ''
+      }`,
       true
     );
   };
@@ -355,7 +458,7 @@ export const useGameStore = create<GameState>((set, get) => {
         handlePassStart(playerId, remaining === 0);
       }
 
-      setTimeout(stepInterval, 170);
+      setTimeout(stepInterval, 150);
     };
 
     stepInterval();
@@ -374,6 +477,8 @@ export const useGameStore = create<GameState>((set, get) => {
       set((cur) => ({
         players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + bonus } : p)),
       }));
+      recordTransaction(playerId, bonus, s.activeFestival.emoji, `โบนัสเทศกาล ${tile.shortName}`, 'เทศกาล');
+      emitCashTransfer('bank', playerId, bonus, 'โบนัสเทศกาล');
       sound.playCash();
       pushLog(s.activeFestival.emoji, `${player.name} รับโบนัสเทศกาลที่ ${tile.name} +${formatBaht(bonus)}!`, true);
     }
@@ -381,6 +486,7 @@ export const useGameStore = create<GameState>((set, get) => {
     if (tile.type === 'start' || tile.type === 'jail') {
       set({ phase: 'action' });
       broadcastSync();
+      scheduleAutoNextTurn(800);
       return;
     }
 
@@ -392,6 +498,8 @@ export const useGameStore = create<GameState>((set, get) => {
           players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + pot } : p)),
           phase: 'action',
         }));
+        recordTransaction(playerId, pot, '🅿️', 'รับเงินกองกลางลานจอดรถฟรี', 'กองกลาง');
+        emitCashTransfer('pot', playerId, pot, 'กองกลาง');
         sound.playFanfare();
         spawnCashPopup(player.name, pot, 'กองกลางพักรถฟรี!');
         pushLog('🅿️', `${player.name} ตกลานจอดรถฟรี! รับเงินกองกลาง ${formatBaht(pot)}!`, true);
@@ -400,6 +508,7 @@ export const useGameStore = create<GameState>((set, get) => {
         set({ phase: 'action' });
       }
       broadcastSync();
+      scheduleAutoNextTurn(1000);
       return;
     }
 
@@ -415,6 +524,7 @@ export const useGameStore = create<GameState>((set, get) => {
       }));
       pushLog('🚨', `${player.name} โดนส่งเข้าคุกทันที!`, true);
       broadcastSync();
+      scheduleAutoNextTurn(1100);
       return;
     }
 
@@ -428,13 +538,16 @@ export const useGameStore = create<GameState>((set, get) => {
         freeParkingPot: cur.freeParkingPot + finalTax,
         phase: 'action',
       }));
+      recordTransaction(playerId, -finalTax, tile.emoji, `จ่าย${tile.name}`, 'กองกลาง');
+      emitCashTransfer(playerId, 'pot', finalTax, tile.shortName);
       spawnCashPopup(player.name, -finalTax, tile.shortName);
       pushLog(
         tile.emoji,
-        `${player.name} จ่าย${tile.name} ${formatBaht(finalTax)}${hasCrown ? ' (ลด 50% จากมงกุฎซุปเปอร์เศรษฐี)' : ''}`,
+        `${player.name} จ่าย${tile.name} ${formatBaht(finalTax)}${hasCrown ? ' (ลด 50% จากมงกุฎ)' : ''}`,
         true
       );
       broadcastSync();
+      scheduleAutoNextTurn(1050);
       return;
     }
 
@@ -449,8 +562,8 @@ export const useGameStore = create<GameState>((set, get) => {
         phase: 'action',
       });
       pushLog(
-        tile.type === 'chance' ? '❓' : '🎁',
-        `${player.name} กำลังสับไพ่${tile.type === 'chance' ? 'เสี่ยงดวง' : 'หีบสมบัติ'} 3 ใบ...`
+        tile.type === 'chance' ? '🏮' : '🎁',
+        `${player.name} กำลัง${tile.type === 'chance' ? 'เขย่ากระบอกเซียมซี' : 'สับไพ่หีบสมบัติ 3 ใบ'}...`
       );
       broadcastSync();
       return;
@@ -461,11 +574,11 @@ export const useGameStore = create<GameState>((set, get) => {
     if (!propState) {
       set({ phase: 'action' });
       broadcastSync();
+      scheduleAutoNextTurn(700);
       return;
     }
 
     if (!propState.ownerId) {
-      // Unowned: offer to buy
       set({
         pendingPurchase: { tileId: tile.id, price: tile.price ?? 10000 },
         phase: 'action',
@@ -488,12 +601,14 @@ export const useGameStore = create<GameState>((set, get) => {
           buildableTileId: tile.id,
           phase: 'action',
         });
-        pushLog('🏡', `${player.name} เดินกลับมาหยุดที่ ${tile.name} — สามารถสร้างบ้าน/โรงแรมเพิ่มได้ 1 ระดับ!`);
+        pushLog('🏡', `${player.name} เดินกลับมาหยุดที่ ${tile.name} — สร้างบ้าน/โรงแรมเพิ่มได้ 1 ระดับ!`);
+        broadcastSync();
       } else {
         pushLog('🏡', `${player.name} กลับมาเยี่ยมที่ดินตัวเอง (${tile.name})`);
         set({ phase: 'action' });
+        broadcastSync();
+        scheduleAutoNextTurn(850);
       }
-      broadcastSync();
       return;
     }
 
@@ -501,6 +616,7 @@ export const useGameStore = create<GameState>((set, get) => {
       pushLog('🏷️', `${tile.name} ติดจำนองอยู่ ${player.name} ผ่านฟรี!`);
       set({ phase: 'action' });
       broadcastSync();
+      scheduleAutoNextTurn(850);
       return;
     }
 
@@ -509,6 +625,7 @@ export const useGameStore = create<GameState>((set, get) => {
     if (!owner || owner.bankrupt) {
       set({ phase: 'action' });
       broadcastSync();
+      scheduleAutoNextTurn(800);
       return;
     }
 
@@ -523,11 +640,148 @@ export const useGameStore = create<GameState>((set, get) => {
       }),
       phase: 'action',
     }));
+    recordTransaction(playerId, -rent, '💸', `จ่ายค่าผ่านทาง ${tile.shortName}`, owner.name);
+    recordTransaction(owner.id, rent, '🤑', `รับค่าผ่านทาง ${tile.shortName}`, player.name);
+    emitCashTransfer(playerId, owner.id, rent, `ค่าผ่านทาง ${tile.shortName}`);
     sound.playAlert();
     spawnCashPopup(player.name, -rent, `ค่าผ่านทาง ${tile.shortName}`);
     spawnCashPopup(owner.name, rent, `รับค่าเช่า ${tile.shortName}`);
     pushLog('💸', `${player.name} จ่ายค่าผ่านทาง ${tile.name} ให้ ${owner.name} จำนวน ${formatBaht(rent)}!`, true);
     broadcastSync();
+    scheduleAutoNextTurn(1150);
+  };
+
+  // Attach shared Socket.IO listeners for online play & seamless reconnect
+  const attachSocketListeners = (socket: ReturnType<typeof getSocket>) => {
+    socket.off('room_created');
+    socket.off('room_joined');
+    socket.off('room_updated');
+    socket.off('state_synced');
+    socket.off('dice_rolled_remote');
+    socket.off('reaction_received');
+    socket.off('cash_transfer_received');
+    socket.off('room_error');
+    socket.off('connect_error');
+    socket.off('reconnect_failed');
+
+    let failCount = 0;
+    socket.on('connect_error', () => {
+      failCount += 1;
+      if (failCount >= 3) {
+        set({ connectionStatus: 'error' });
+        pushLog('⚠️', 'เชื่อมต่อเซิร์ฟเวอร์ออนไลน์ไม่ได้ กรุณาลองใหม่อีกครั้ง', true);
+      }
+    });
+
+    socket.on('reconnect_failed', () => {
+      set({ connectionStatus: 'error' });
+    });
+
+    socket.on('room_error', ({ message }: { message: string }) => {
+      clearActiveRoomSession();
+      set({ connectionStatus: 'error', reconnectMessage: null });
+      pushLog('❌', message, true);
+    });
+
+    socket.on(
+      'room_created',
+      ({ roomCode, playerId, hostId, players }: { roomCode: string; playerId: string; hostId: string; players: Player[] }) => {
+        const me = players.find((p) => p.id === playerId);
+        if (me) saveActiveRoomSession({ roomCode, playerName: me.name, token: me.token });
+        set({
+          playMode: 'online',
+          roomCode,
+          myPlayerId: playerId,
+          hostId,
+          isHost: playerId === hostId,
+          players,
+          connectionStatus: 'connected',
+          reconnectMessage: null,
+        });
+      }
+    );
+
+    socket.on(
+      'room_joined',
+      ({
+        roomCode: code,
+        playerId,
+        hostId,
+        players,
+        reconnected,
+      }: {
+        roomCode: string;
+        playerId: string;
+        hostId: string;
+        players: Player[];
+        reconnected?: boolean;
+      }) => {
+        const me = players.find((p) => p.id === playerId);
+        if (me) saveActiveRoomSession({ roomCode: code, playerName: me.name, token: me.token });
+        set({
+          playMode: 'online',
+          roomCode: code,
+          myPlayerId: playerId,
+          hostId,
+          isHost: playerId === hostId,
+          players,
+          connectionStatus: 'connected',
+          reconnectMessage: null,
+        });
+        if (reconnected) {
+          pushLog('🔄', 'กลับเข้าสู่ตัวละครเดิมของคุณเรียบร้อยแล้ว!', true);
+        }
+      }
+    );
+
+    socket.on('room_updated', ({ players, hostId }: { players: Player[]; hostId?: string }) => {
+      set((s) => ({
+        players,
+        hostId: hostId ?? s.hostId,
+        isHost: (hostId ?? s.hostId) === s.myPlayerId,
+      }));
+    });
+
+    socket.on('state_synced', (remoteState: Partial<GameState>) => {
+      const prev = get();
+      const prevActiveId = prev.players[prev.currentPlayerIndex]?.id;
+      const nextPlayers = remoteState.players ?? prev.players;
+      const nextIdx = remoteState.currentPlayerIndex ?? prev.currentPlayerIndex;
+      const nextPhase = remoteState.phase ?? prev.phase;
+      const nextActiveId = nextPlayers[nextIdx]?.id;
+
+      set((s) => ({ ...s, ...remoteState }));
+
+      // Vibrate & notify when turn just switched to ME!
+      if (
+        prev.myPlayerId &&
+        nextActiveId === prev.myPlayerId &&
+        nextPhase === 'idle' &&
+        (prevActiveId !== prev.myPlayerId || prev.phase !== 'idle')
+      ) {
+        showTurnBanner('🎲 ถึงตาคุณแล้ว! ทอยลูกเต๋าเลย', true);
+      }
+    });
+
+    socket.on('dice_rolled_remote', ({ d1, d2, power }: { d1: number; d2: number; power: number }) => {
+      set((s) => ({
+        phase: 'rolling',
+        dice: [d1, d2],
+        rollTrigger: s.rollTrigger + 1,
+        rollPower: power,
+      }));
+    });
+
+    socket.on('reaction_received', (bubble: ReactionBubble) => {
+      addReactionBubble(bubble);
+    });
+
+    socket.on('cash_transfer_received', (transfer: CashTransferEvent) => {
+      set((cur) => ({ cashTransfers: [...cur.cashTransfers, transfer].slice(-6) }));
+      setTimeout(() => {
+        set((cur) => ({ cashTransfers: cur.cashTransfers.filter((t) => t.id !== transfer.id) }));
+      }, 1150);
+    });
   };
 
   return {
@@ -535,8 +789,10 @@ export const useGameStore = create<GameState>((set, get) => {
     playMode: 'local',
     roomCode: null,
     myPlayerId: null,
+    hostId: null,
     isHost: true,
     connectionStatus: 'disconnected',
+    reconnectMessage: null,
 
     rules: DEFAULT_RULES,
     players: [],
@@ -565,17 +821,21 @@ export const useGameStore = create<GameState>((set, get) => {
     winner: null,
 
     logs: [],
+    transactions: [],
     reactions: [],
     cashPopups: [],
+    cashTransfers: [],
     toast: null,
+    turnBanner: null,
 
-    cameraMode: 'overview',
-    cameraCommand: { type: 'reset', seq: 0 },
+    boardCommand: { type: 'reset', seq: 0 },
     muted: false,
 
     setRules: (partial) => set((s) => ({ rules: { ...s.rules, ...partial } })),
 
     startLocalGame: (configs) => {
+      clearAutoTurnTimer();
+      clearActiveRoomSession();
       const { rules } = get();
       const players: Player[] = configs.map((c, idx) => ({
         id: `p${idx + 1}`,
@@ -583,6 +843,7 @@ export const useGameStore = create<GameState>((set, get) => {
         color: c.color,
         token: c.token,
         isAI: c.isAI,
+        connected: true,
         position: 0,
         lapsCompleted: 0,
         cash: rules.startingCash,
@@ -595,11 +856,24 @@ export const useGameStore = create<GameState>((set, get) => {
         unlockedTreasures: [],
       }));
 
+      const initialTx: TransactionRecord[] = players.map((p) => ({
+        id: `init-${p.id}`,
+        playerId: p.id,
+        round: 1,
+        amount: rules.startingCash,
+        balanceAfter: rules.startingCash,
+        description: 'เงินทุนเริ่มต้นจากธนาคาร',
+        emoji: '💰',
+        counterparty: 'ธนาคาร',
+        timestamp: Date.now(),
+      }));
+
       set({
         screen: 'playing',
         playMode: 'local',
         roomCode: null,
         myPlayerId: players[0]?.id ?? null,
+        hostId: players[0]?.id ?? null,
         isHost: true,
         players,
         currentPlayerIndex: 0,
@@ -621,76 +895,32 @@ export const useGameStore = create<GameState>((set, get) => {
         selectedTileId: null,
         winner: null,
         logs: [makeLog('🎲', `เริ่มเกมซุปเปอร์เศรษฐีทั่วไทย! แจกทุนเริ่มต้นคนละ ${formatBaht(rules.startingCash)}`)],
+        transactions: initialTx,
         reactions: [],
         cashPopups: [],
+        cashTransfers: [],
       });
       sound.playFanfare();
+      showTurnBanner(`🎲 ตาของ ${players[0]?.name}! ทอยลูกเต๋าเลย`, true);
     },
 
     createOnlineRoom: (playerName, token) => {
       const socket = getSocket();
+      const clientId = getOrCreateClientId();
       set({ connectionStatus: 'connecting' });
-
-      socket.off('room_created');
-      socket.off('room_updated');
-      socket.off('state_synced');
-      socket.off('dice_rolled_remote');
-      socket.off('reaction_received');
-      socket.off('connect_error');
-      socket.off('reconnect_failed');
-      socket.off('connect');
-
-      let failCount = 0;
-      socket.on('connect_error', () => {
-        failCount += 1;
-        if (failCount >= 3) {
-          set({ connectionStatus: 'error' });
-          pushLog('⚠️', 'เชื่อมต่อเซิร์ฟเวอร์ออนไลน์ไม่ได้ กรุณาลองใหม่อีกครั้ง', true);
-        }
-      });
-
-      socket.on('reconnect_failed', () => {
-        set({ connectionStatus: 'error' });
-      });
-
-      socket.on('room_created', ({ roomCode, playerId, players }: { roomCode: string; playerId: string; players: Player[] }) => {
-        set({
-          playMode: 'online',
-          roomCode,
-          myPlayerId: playerId,
-          isHost: true,
-          players,
-          connectionStatus: 'connected',
-        });
-      });
-
-      socket.on('room_updated', ({ players }: { players: Player[] }) => {
-        set({ players });
-      });
-
-      socket.on('state_synced', (remoteState: Partial<GameState>) => {
-        set((s) => ({ ...s, ...remoteState }));
-      });
-
-      socket.on('dice_rolled_remote', ({ power }: { power: number }) => {
-        set((s) => ({ phase: 'rolling', rollTrigger: s.rollTrigger + 1, rollPower: power }));
-      });
-
-      socket.on('reaction_received', (bubble: ReactionBubble) => {
-        addReactionBubble(bubble);
-      });
+      attachSocketListeners(socket);
 
       const emitCreate = () => {
         socket.emit('create_room', {
+          clientId,
           playerName,
           token,
           startingCash: get().rules.startingCash,
         });
       };
 
-      if (socket.connected) {
-        emitCreate();
-      } else {
+      if (socket.connected) emitCreate();
+      else {
         socket.once('connect', emitCreate);
         socket.connect();
       }
@@ -698,78 +928,49 @@ export const useGameStore = create<GameState>((set, get) => {
 
     joinOnlineRoom: (roomCode, playerName, token) => {
       const socket = getSocket();
+      const clientId = getOrCreateClientId();
       set({ connectionStatus: 'connecting' });
-
-      socket.off('room_joined');
-      socket.off('room_updated');
-      socket.off('state_synced');
-      socket.off('dice_rolled_remote');
-      socket.off('reaction_received');
-      socket.off('room_error');
-      socket.off('connect_error');
-      socket.off('reconnect_failed');
-      socket.off('connect');
-
-      let failCount = 0;
-      socket.on('connect_error', () => {
-        failCount += 1;
-        if (failCount >= 3) {
-          set({ connectionStatus: 'error' });
-          pushLog('⚠️', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องออนไลน์ได้', true);
-        }
-      });
-
-      socket.on('reconnect_failed', () => {
-        set({ connectionStatus: 'error' });
-      });
-
-      socket.on('room_error', ({ message }: { message: string }) => {
-        set({ connectionStatus: 'error' });
-        pushLog('❌', message, true);
-      });
-
-      socket.on('room_joined', ({ roomCode: code, playerId, players }: { roomCode: string; playerId: string; players: Player[] }) => {
-        set({
-          playMode: 'online',
-          roomCode: code,
-          myPlayerId: playerId,
-          isHost: false,
-          players,
-          connectionStatus: 'connected',
-        });
-      });
-
-      socket.on('room_updated', ({ players }: { players: Player[] }) => {
-        set({ players });
-      });
-
-      socket.on('state_synced', (remoteState: Partial<GameState>) => {
-        set((s) => ({ ...s, ...remoteState }));
-      });
-
-      socket.on('dice_rolled_remote', ({ power }: { power: number }) => {
-        set((s) => ({ phase: 'rolling', rollTrigger: s.rollTrigger + 1, rollPower: power }));
-      });
-
-      socket.on('reaction_received', (bubble: ReactionBubble) => {
-        addReactionBubble(bubble);
-      });
+      attachSocketListeners(socket);
 
       const emitJoin = () => {
-        socket.emit('join_room', { roomCode: roomCode.trim(), playerName, token });
+        socket.emit('join_room', {
+          roomCode: roomCode.trim().toUpperCase(),
+          clientId,
+          playerName,
+          token,
+        });
       };
 
-      if (socket.connected) {
-        emitJoin();
-      } else {
+      if (socket.connected) emitJoin();
+      else {
         socket.once('connect', emitJoin);
         socket.connect();
       }
     },
 
+    tryAutoReconnect: () => {
+      const saved = loadActiveRoomSession();
+      if (!saved) return;
+      const s = get();
+      if (s.screen !== 'lobby' || s.roomCode) return;
+      set({ reconnectMessage: `กำลังกลับเข้าห้อง #${saved.roomCode} ในตัวละครเดิม...` });
+      get().joinOnlineRoom(saved.roomCode, saved.playerName, (saved.token as TokenStyle) || 'tuktuk');
+    },
+
     startOnlineMatch: () => {
       const s = get();
       if (!s.isHost || s.players.length < 2) return;
+      const initialTx: TransactionRecord[] = s.players.map((p) => ({
+        id: `init-${p.id}`,
+        playerId: p.id,
+        round: 1,
+        amount: p.cash,
+        balanceAfter: p.cash,
+        description: 'เงินทุนเริ่มต้นจากธนาคาร',
+        emoji: '💰',
+        counterparty: 'ธนาคาร',
+        timestamp: Date.now(),
+      }));
       set({
         screen: 'playing',
         currentPlayerIndex: 0,
@@ -779,38 +980,91 @@ export const useGameStore = create<GameState>((set, get) => {
         freeParkingPot: 10000,
         phase: 'idle',
         logs: [makeLog('🎲', `เริ่มเกมออนไลน์ห้อง #${s.roomCode}!`)],
+        transactions: initialTx,
       });
       broadcastSync();
       sound.playFanfare();
+      if (s.players[0]?.id === s.myPlayerId) {
+        showTurnBanner('🎲 ถึงตาคุณเริ่มคนแรก! ทอยลูกเต๋าเลย', true);
+      }
     },
 
     leaveGame: () => {
+      clearAutoTurnTimer();
+      clearActiveRoomSession();
+      disconnectSocket();
       set({
         screen: 'lobby',
         roomCode: null,
+        connectionStatus: 'disconnected',
+        reconnectMessage: null,
         phase: 'idle',
         pendingPurchase: null,
         pendingBuild: null,
         buildableTileId: null,
         activeCard: null,
+        cardDraw: null,
         pendingTrade: null,
         selectedTileId: null,
         winner: null,
       });
     },
 
+    skipDisconnectedTurn: () => {
+      const s = get();
+      if (s.playMode !== 'online' || !s.isHost) return;
+      const active = s.players[s.currentPlayerIndex];
+      if (!active || active.connected !== false) return;
+      clearAutoTurnTimer();
+      set({
+        pendingPurchase: null,
+        pendingBuild: null,
+        activeCard: null,
+        cardDraw: null,
+        canRollAgain: false,
+        phase: 'action',
+      });
+      pushLog('⏭️', `หัวหน้าห้องข้ามตา ${active.name} ชั่วคราว (กำลังหลุดการเชื่อมต่อ)`, true);
+      // Force advance turn bypassing isLocalOrMyTurn
+      const activePlayers = s.players.filter((p) => !p.bankrupt);
+      if (activePlayers.length <= 1) return;
+      let nextIdx = (s.currentPlayerIndex + 1) % s.players.length;
+      while (s.players[nextIdx]?.bankrupt) {
+        nextIdx = (nextIdx + 1) % s.players.length;
+      }
+      set({
+        currentPlayerIndex: nextIdx,
+        turnCount: s.turnCount + 1,
+        phase: 'idle',
+        doublesCount: 0,
+        canRollAgain: false,
+        buildableTileId: null,
+      });
+      broadcastSync();
+    },
+
     triggerDiceRoll: (power = 1) => {
       const s = get();
       if (s.phase !== 'idle') return;
       if (!isLocalOrMyTurn()) return;
+      clearAutoTurnTimer();
+
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
       const clampedPower = Math.min(1.6, Math.max(0.6, power));
-      set({ phase: 'rolling', rollTrigger: s.rollTrigger + 1, rollPower: clampedPower });
+
+      set({
+        phase: 'rolling',
+        dice: [d1, d2],
+        rollTrigger: s.rollTrigger + 1,
+        rollPower: clampedPower,
+      });
       sound.vibrate(30);
 
       if (s.playMode === 'online' && s.roomCode) {
         const socket = getSocket();
         if (socket.connected) {
-          socket.emit('roll_dice', { roomCode: s.roomCode, power: clampedPower });
+          socket.emit('roll_dice', { roomCode: s.roomCode, d1, d2, power: clampedPower });
         }
       }
     },
@@ -818,7 +1072,6 @@ export const useGameStore = create<GameState>((set, get) => {
     onDiceSettled: (d1, d2) => {
       const s = get();
       if (s.phase !== 'rolling') return;
-      // In online mode, only the active player's client computes movement & broadcasts authoritative state
       if (!isLocalOrMyTurn()) return;
       const player = s.players[s.currentPlayerIndex];
       if (!player) return;
@@ -827,7 +1080,6 @@ export const useGameStore = create<GameState>((set, get) => {
       const total = d1 + d2;
       set({ dice: [d1, d2] });
 
-      // Handle Jail
       if (player.inJail) {
         if (isDouble) {
           set((cur) => ({
@@ -850,6 +1102,8 @@ export const useGameStore = create<GameState>((set, get) => {
               phase: 'moving',
               canRollAgain: false,
             }));
+            recordTransaction(player.id, -5000, '🚔', 'จ่ายค่าประกันตัวออกจากคุก (ครบ 3 รอบ)', 'กองกลาง');
+            emitCashTransfer(player.id, 'pot', 5000, 'ค่าประกันตัว');
             pushLog('🔓', `${player.name} ครบ 3 รอบในคุก จ่ายประกัน 5,000฿ และเดิน ${total} ช่อง`, true);
             movePlayerStepByStep(player.id, total, true);
           } else {
@@ -862,12 +1116,12 @@ export const useGameStore = create<GameState>((set, get) => {
             }));
             pushLog('🚔', `${player.name} ทอยได้ ${d1}+${d2} ไม่เบิ้ล ยังอยู่ในคุก (${nextJailTurns}/3)`);
             broadcastSync();
+            scheduleAutoNextTurn(1000);
           }
         }
         return;
       }
 
-      // Check 3 doubles in a row
       const nextDoubles = isDouble ? s.doublesCount + 1 : 0;
       if (nextDoubles >= 3) {
         sound.playAlert();
@@ -879,8 +1133,9 @@ export const useGameStore = create<GameState>((set, get) => {
           canRollAgain: false,
           phase: 'action',
         }));
-        pushLog('🚨', `${player.name} ทอยเบิ้ล 3 ครั้งติด! โดนตำรวจจับเข้าคุกทันที!`, true);
+        pushLog('🚨', `${player.name} ทอยเบิ้ล 3 ครั้งติด! โดนจับเข้าคุกทันที!`, true);
         broadcastSync();
+        scheduleAutoNextTurn(1100);
         return;
       }
 
@@ -889,7 +1144,7 @@ export const useGameStore = create<GameState>((set, get) => {
         canRollAgain: isDouble,
         phase: 'moving',
       });
-      pushLog('🎲', `${player.name} ทอยได้ ${d1} + ${d2} = ${total}${isDouble ? ' (เบิ้ล! ได้ทอยอีกตา)' : ''}`);
+      pushLog('🎲', `${player.name} ทอยได้ ${d1} + ${d2} = ${total}${isDouble ? ' (เบิ้ล! ได้ทอยต่อ)' : ''}`);
       movePlayerStepByStep(player.id, total, true);
     },
 
@@ -914,11 +1169,14 @@ export const useGameStore = create<GameState>((set, get) => {
         },
         pendingPurchase: null,
       }));
+      recordTransaction(player.id, -tile.price, tile.emoji, `ซื้อโฉนด ${tile.shortName}`, 'ธนาคาร');
+      emitCashTransfer(player.id, 'bank', tile.price, `ซื้อ ${tile.shortName}`);
       sound.playCash();
       spawnCashPopup(player.name, -tile.price, `ซื้อ ${tile.shortName}`);
       pushLog('📜', `${player.name} ซื้อโฉนด ${tile.name} ราคา ${formatBaht(tile.price)}!`, true);
       checkTreasuresForPlayer(player.id);
       broadcastSync();
+      scheduleAutoNextTurn(900);
     },
 
     skipPurchase: () => {
@@ -931,12 +1189,14 @@ export const useGameStore = create<GameState>((set, get) => {
       }
       set({ pendingPurchase: null });
       broadcastSync();
+      scheduleAutoNextTurn(650);
     },
 
     skipBuildPrompt: () => {
       if (!isLocalOrMyTurn()) return;
       set({ pendingBuild: null });
       broadcastSync();
+      scheduleAutoNextTurn(650);
     },
 
     pickCardChoice: (index) => {
@@ -951,10 +1211,7 @@ export const useGameStore = create<GameState>((set, get) => {
         cardDraw: { ...s.cardDraw, pickedIndex: index },
         activeCard: chosen,
       });
-      pushLog(
-        chosen.emoji,
-        `${player?.name} หยิบได้การ์ด "${chosen.title}"!`
-      );
+      pushLog(chosen.emoji, `${player?.name} เปิดได้ "${chosen.title}"!`);
       broadcastSync();
     },
 
@@ -969,6 +1226,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = s.players[s.currentPlayerIndex];
       if (!card || !player) {
         set({ activeCard: null, cardDraw: null });
+        scheduleAutoNextTurn(600);
         return;
       }
 
@@ -979,6 +1237,8 @@ export const useGameStore = create<GameState>((set, get) => {
         set((cur) => ({
           players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash + eff.amount } : p)),
         }));
+        recordTransaction(player.id, eff.amount, card.emoji, card.title, 'การ์ด');
+        emitCashTransfer('bank', player.id, eff.amount, card.title.slice(0, 14));
         sound.playCash();
         spawnCashPopup(player.name, eff.amount, card.title.slice(0, 18));
       } else if (eff.type === 'pay_to_pot') {
@@ -986,6 +1246,8 @@ export const useGameStore = create<GameState>((set, get) => {
           players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash - eff.amount } : p)),
           freeParkingPot: cur.freeParkingPot + eff.amount,
         }));
+        recordTransaction(player.id, -eff.amount, card.emoji, card.title, 'กองกลาง');
+        emitCashTransfer(player.id, 'pot', eff.amount, card.title.slice(0, 14));
         sound.playAlert();
         spawnCashPopup(player.name, -eff.amount, card.title.slice(0, 18));
       } else if (eff.type === 'collect_from_all') {
@@ -998,6 +1260,11 @@ export const useGameStore = create<GameState>((set, get) => {
             return p;
           }),
         }));
+        recordTransaction(player.id, totalCollected, card.emoji, card.title, 'เพื่อนทุกคน');
+        for (const other of activeOthers) {
+          recordTransaction(other.id, -eff.amount, card.emoji, `จ่าย ${card.title}`, player.name);
+          emitCashTransfer(other.id, player.id, eff.amount, 'หารหมูกระทะ');
+        }
         sound.playCash();
         spawnCashPopup(player.name, totalCollected, 'เก็บเงินเพื่อน!');
       } else if (eff.type === 'get_out_of_jail') {
@@ -1028,6 +1295,8 @@ export const useGameStore = create<GameState>((set, get) => {
             players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash - totalCost } : p)),
             freeParkingPot: cur.freeParkingPot + totalCost,
           }));
+          recordTransaction(player.id, -totalCost, '🔧', card.title, 'กองกลาง');
+          emitCashTransfer(player.id, 'pot', totalCost, 'ค่าซ่อมบำรุง');
           sound.playAlert();
           pushLog('🔧', `${player.name} จ่ายค่าซ่อมบำรุงรวม ${formatBaht(totalCost)}`);
         }
@@ -1037,6 +1306,8 @@ export const useGameStore = create<GameState>((set, get) => {
           freeParkingPot: cur.freeParkingPot + eff.amount,
           canRollAgain: true,
         }));
+        recordTransaction(player.id, -eff.amount, '🙏', card.title, 'กองกลาง');
+        emitCashTransfer(player.id, 'pot', eff.amount, 'ทำบุญ');
         sound.playFanfare();
       } else if (eff.type === 'move_relative') {
         set({ phase: 'moving' });
@@ -1050,39 +1321,38 @@ export const useGameStore = create<GameState>((set, get) => {
       }
 
       broadcastSync();
+      scheduleAutoNextTurn(900);
     },
 
     endTurn: () => {
       if (!isLocalOrMyTurn()) return;
+      clearAutoTurnTimer();
       const s = get();
       if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw) return;
 
       const currentPlayer = s.players[s.currentPlayerIndex];
       if (!currentPlayer) return;
 
-      // Prevent ending turn with negative cash unless bankrupt
       if (currentPlayer.cash < 0 && !currentPlayer.bankrupt) {
         pushLog('⚠️', `${currentPlayer.name} เงินสดติดลบ! กรุณากู้เงินธนาคาร จำนองโฉนด หรือประกาศล้มละลาย`, true);
         return;
       }
 
-      // If player rolled double and isn't in jail, let them roll again!
       if (s.canRollAgain && !currentPlayer.inJail && !currentPlayer.bankrupt) {
         set({ phase: 'idle', canRollAgain: false, buildableTileId: null, pendingBuild: null });
-        pushLog('✨', `${currentPlayer.name} ได้สิทธิ์ทอยลูกเต๋าอีกรอบ!`);
+        showTurnBanner('✨ ออกเบิ้ล! ทอยต่อเลย!', !currentPlayer.isAI);
         broadcastSync();
         return;
       }
 
-      // Pink Regional Treasure passive: +3,000 every 2 turns
       if (s.rules.enableTreasures && currentPlayer.unlockedTreasures.includes('pink') && s.turnCount % 2 === 0) {
         set((cur) => ({
           players: cur.players.map((p) => (p.id === currentPlayer.id ? { ...p, cash: p.cash + 3000 } : p)),
         }));
-        pushLog('🐚', `${currentPlayer.name} รับปันผลหอยสังข์ไข่มุกตะวันออก +3,000฿`);
+        recordTransaction(currentPlayer.id, 3000, '🐚', 'ปันผลสมบัติหอยสังข์ไข่มุก', 'สมบัติ');
+        emitCashTransfer('bank', currentPlayer.id, 3000, 'ปันผลสมบัติ');
       }
 
-      // Advance to next non-bankrupt player
       const activePlayers = s.players.filter((p) => !p.bankrupt);
       if (activePlayers.length <= 1) {
         set({ screen: 'gameover', winner: activePlayers[0] ?? null });
@@ -1102,13 +1372,9 @@ export const useGameStore = create<GameState>((set, get) => {
 
       if (wrappedRound && s.rules.enableFestivals) {
         if (nextFestival) {
-          if (nextFestival.turnsRemaining <= 1) {
-            nextFestival = null;
-          } else {
-            nextFestival = { ...nextFestival, turnsRemaining: nextFestival.turnsRemaining - 1 };
-          }
+          if (nextFestival.turnsRemaining <= 1) nextFestival = null;
+          else nextFestival = { ...nextFestival, turnsRemaining: nextFestival.turnsRemaining - 1 };
         }
-        // Every 5 rounds trigger a Thai Festival!
         if (nextRound % 5 === 0 && !nextFestival) {
           const pick = FESTIVAL_EVENTS[Math.floor(Math.random() * FESTIVAL_EVENTS.length)];
           nextFestival = { ...pick, turnsRemaining: 2 };
@@ -1117,6 +1383,7 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
+      const nextPlayer = s.players[nextIdx];
       set({
         currentPlayerIndex: nextIdx,
         roundNumber: nextRound,
@@ -1129,6 +1396,10 @@ export const useGameStore = create<GameState>((set, get) => {
         pendingBuild: null,
       });
       broadcastSync();
+
+      if (s.playMode === 'local' && nextPlayer && !nextPlayer.isAI) {
+        showTurnBanner(`🎲 ตาของ ${nextPlayer.name}! ทอยลูกเต๋าเลย`, true);
+      }
     },
 
     buildHouse: (tileId) => {
@@ -1141,11 +1412,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (tile.type !== 'property' || !tile.colorGroup || prop.houses >= 5) return;
 
       if (s.buildableTileId !== tileId || player.position !== tileId) {
-        pushLog(
-          '📍',
-          'ต้องเดินมาหยุดที่บ้านของตัวเองก่อนจึงจะสร้างเพิ่มได้ (ครั้งแรกที่ตกซื้อได้เฉพาะโฉนด)',
-          true
-        );
+        pushLog('📍', 'ต้องเดินมาหยุดที่บ้านของตัวเองก่อนจึงจะสร้างเพิ่มได้ (ครั้งแรกที่ตกซื้อได้เฉพาะโฉนด)', true);
         return;
       }
 
@@ -1170,14 +1437,23 @@ export const useGameStore = create<GameState>((set, get) => {
         pendingBuild: null,
         buildableTileId: null,
       }));
+      recordTransaction(
+        player.id,
+        -cost,
+        nextHouses === 5 ? '🏨' : '🏠',
+        `${nextHouses === 5 ? 'สร้างโรงแรม' : `สร้างบ้านหลังที่ ${nextHouses}`} ${tile.shortName}`,
+        'ธนาคาร'
+      );
+      emitCashTransfer(player.id, 'bank', cost, nextHouses === 5 ? 'สร้างโรงแรม' : 'สร้างบ้าน');
       sound.playBuild();
-      spawnCashPopup(player.name, -cost, nextHouses === 5 ? `สร้างโรงแรม ${tile.shortName}` : `สร้างบ้าน ${tile.shortName}`);
+      spawnCashPopup(player.name, -cost, nextHouses === 5 ? `โรงแรม ${tile.shortName}` : `บ้าน ${tile.shortName}`);
       pushLog(
         nextHouses === 5 ? '🏨' : '🏠',
         `${player.name} สร้าง${nextHouses === 5 ? 'โรงแรม' : `บ้านหลังที่ ${nextHouses}`} ที่ ${tile.name} (${formatBaht(cost)})`,
         true
       );
       broadcastSync();
+      scheduleAutoNextTurn(900);
     },
 
     sellHouse: (tileId) => {
@@ -1191,14 +1467,15 @@ export const useGameStore = create<GameState>((set, get) => {
       const refund = Math.round((tile.houseCost ?? 5000) * 0.5);
       set((cur) => ({
         players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash + refund } : p)),
-        properties: {
-          ...cur.properties,
-          [tileId]: { ...prop, houses: prop.houses - 1 },
-        },
+        properties: { ...cur.properties, [tileId]: { ...prop, houses: prop.houses - 1 } },
       }));
+      recordTransaction(player.id, refund, '💵', `ขายบ้าน ${tile.shortName}`, 'ธนาคาร');
+      emitCashTransfer('bank', player.id, refund, 'ขายบ้าน');
       sound.playCash();
-      pushLog('💵', `${player.name} ขายสิ่งปลูกสร้างที่ ${tile.name} รับเงินคืน ${formatBaht(refund)}`);
       broadcastSync();
+      if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
+        scheduleAutoNextTurn(900);
+      }
     },
 
     mortgageProperty: (tileId) => {
@@ -1212,14 +1489,16 @@ export const useGameStore = create<GameState>((set, get) => {
       const val = tile.mortgageValue ?? Math.round((tile.price ?? 0) * 0.5);
       set((cur) => ({
         players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash + val } : p)),
-        properties: {
-          ...cur.properties,
-          [tileId]: { ...prop, mortgaged: true },
-        },
+        properties: { ...cur.properties, [tileId]: { ...prop, mortgaged: true } },
       }));
+      recordTransaction(player.id, val, '🏷️', `จำนองโฉนด ${tile.shortName}`, 'ธนาคาร');
+      emitCashTransfer('bank', player.id, val, 'จำนองโฉนด');
       sound.playCash();
       pushLog('🏦', `${player.name} จำนองโฉนด ${tile.name} รับเงิน ${formatBaht(val)}`, true);
       broadcastSync();
+      if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
+        scheduleAutoNextTurn(900);
+      }
     },
 
     unmortgageProperty: (tileId) => {
@@ -1240,11 +1519,10 @@ export const useGameStore = create<GameState>((set, get) => {
 
       set((cur) => ({
         players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash - cost } : p)),
-        properties: {
-          ...cur.properties,
-          [tileId]: { ...prop, mortgaged: false },
-        },
+        properties: { ...cur.properties, [tileId]: { ...prop, mortgaged: false } },
       }));
+      recordTransaction(player.id, -cost, '📜', `ไถ่ถอนโฉนด ${tile.shortName}`, 'ธนาคาร');
+      emitCashTransfer(player.id, 'bank', cost, 'ไถ่ถอนโฉนด');
       sound.playCash();
       pushLog('📜', `${player.name} ไถ่ถอนโฉนด ${tile.name} (${formatBaht(cost)})`, true);
       broadcastSync();
@@ -1271,10 +1549,15 @@ export const useGameStore = create<GameState>((set, get) => {
             : p
         ),
       }));
+      recordTransaction(player.id, amount, '🏦', 'กู้เงินธนาคาร', 'ธนาคาร');
+      emitCashTransfer('bank', player.id, amount, 'กู้ธนาคาร');
       sound.playCash();
       spawnCashPopup(player.name, amount, 'กู้ธนาคาร');
       pushLog('🏦', `${player.name} กู้เงินธนาคาร ${formatBaht(amount)} (ดอกเบี้ย 10%/รอบ)`, true);
       broadcastSync();
+      if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
+        scheduleAutoNextTurn(950);
+      }
     },
 
     repayBankLoan: (amount) => {
@@ -1298,6 +1581,8 @@ export const useGameStore = create<GameState>((set, get) => {
             : p
         ),
       }));
+      recordTransaction(player.id, -pay, '✅', 'ชำระคืนหนี้ธนาคาร', 'ธนาคาร');
+      emitCashTransfer(player.id, 'bank', pay, 'คืนหนี้ธนาคาร');
       sound.playCash();
       pushLog('✅', `${player.name} ชำระคืนหนี้ธนาคาร ${formatBaht(pay)}`, true);
       broadcastSync();
@@ -1315,6 +1600,8 @@ export const useGameStore = create<GameState>((set, get) => {
         ),
         freeParkingPot: cur.freeParkingPot + 5000,
       }));
+      recordTransaction(player.id, -5000, '🔓', 'จ่ายค่าประกันตัวออกจากคุก', 'กองกลาง');
+      emitCashTransfer(player.id, 'pot', 5000, 'ประกันตัว');
       sound.playCash();
       pushLog('🔓', `${player.name} จ่ายค่าประกันตัว 5,000฿ ออกจากคุกแล้ว!`, true);
       broadcastSync();
@@ -1368,19 +1655,28 @@ export const useGameStore = create<GameState>((set, get) => {
         if (newProps[tid]) newProps[tid] = { ...newProps[tid], ownerId: trade.fromPlayerId };
       }
 
+      const fromP = s.players.find((p) => p.id === trade.fromPlayerId);
+      const toP = s.players.find((p) => p.id === trade.toPlayerId);
+
       set((cur) => ({
         properties: newProps,
         players: cur.players.map((p) => {
-          if (p.id === trade.fromPlayerId) {
-            return { ...p, cash: p.cash - trade.offerCash + trade.requestCash };
-          }
-          if (p.id === trade.toPlayerId) {
-            return { ...p, cash: p.cash + trade.offerCash - trade.requestCash };
-          }
+          if (p.id === trade.fromPlayerId) return { ...p, cash: p.cash - trade.offerCash + trade.requestCash };
+          if (p.id === trade.toPlayerId) return { ...p, cash: p.cash + trade.offerCash - trade.requestCash };
           return p;
         }),
         pendingTrade: null,
       }));
+      if (trade.offerCash > 0) {
+        recordTransaction(trade.fromPlayerId, -trade.offerCash, '🤝', `โอนเงินแลกเปลี่ยน`, toP?.name);
+        recordTransaction(trade.toPlayerId, trade.offerCash, '🤝', `รับเงินแลกเปลี่ยน`, fromP?.name);
+        emitCashTransfer(trade.fromPlayerId, trade.toPlayerId, trade.offerCash, 'แลกเปลี่ยน');
+      }
+      if (trade.requestCash > 0) {
+        recordTransaction(trade.toPlayerId, -trade.requestCash, '🤝', `โอนเงินแลกเปลี่ยน`, fromP?.name);
+        recordTransaction(trade.fromPlayerId, trade.requestCash, '🤝', `รับเงินแลกเปลี่ยน`, toP?.name);
+        emitCashTransfer(trade.toPlayerId, trade.fromPlayerId, trade.requestCash, 'แลกเปลี่ยน');
+      }
       sound.playFanfare();
       pushLog('🤝', 'การแลกเปลี่ยนโฉนดและเงินสดสำเร็จ!', true);
       checkTreasuresForPlayer(trade.fromPlayerId);
@@ -1390,6 +1686,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     declareBankruptcy: () => {
       if (!isLocalOrMyTurn()) return;
+      clearAutoTurnTimer();
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player) return;
@@ -1407,7 +1704,9 @@ export const useGameStore = create<GameState>((set, get) => {
         ),
         properties: updatedProps,
         pendingPurchase: null,
+        pendingBuild: null,
         activeCard: null,
+        cardDraw: null,
       }));
       sound.playAlert();
       pushLog('💀', `${player.name} ล้มละลาย! โฉนดทั้งหมดถูกคืนกลับธนาคาร`, true);
@@ -1442,9 +1741,8 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
-    toggleCameraMode: () => set((s) => ({ cameraMode: s.cameraMode === 'follow' ? 'overview' : 'follow' })),
-    triggerCameraCommand: (type, tileId) =>
-      set((s) => ({ cameraCommand: { type, tileId, seq: s.cameraCommand.seq + 1 } })),
+    triggerBoardCommand: (type, tileId) =>
+      set((s) => ({ boardCommand: { type, tileId, seq: s.boardCommand.seq + 1 } })),
     toggleMute: () => {
       const next = !get().muted;
       sound.muted = next;
@@ -1527,23 +1825,15 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
-      // Regional Treasures modifiers
       if (s.rules.enableTreasures) {
-        if (owner.unlockedTreasures.includes('green')) {
-          rent = Math.round(rent * 1.1);
-        }
-        if (payer?.unlockedTreasures.includes('orange')) {
-          rent = Math.round(rent * 0.9);
-        }
+        if (owner.unlockedTreasures.includes('green')) rent = Math.round(rent * 1.1);
+        if (payer?.unlockedTreasures.includes('orange')) rent = Math.round(rent * 0.9);
       }
 
-      // Festival multiplier
       if (s.activeFestival?.rentMultiplier) {
         const matchTile = s.activeFestival.targetTileIds?.includes(tile.id);
         const matchGroup = tile.colorGroup && s.activeFestival.targetGroups?.includes(tile.colorGroup);
-        if (matchTile || matchGroup) {
-          rent = Math.round(rent * s.activeFestival.rentMultiplier);
-        }
+        if (matchTile || matchGroup) rent = Math.round(rent * s.activeFestival.rentMultiplier);
       }
 
       return rent;

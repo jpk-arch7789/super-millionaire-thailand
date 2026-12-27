@@ -158,6 +158,27 @@ class SoundEngine {
     this.vibrate([25, 35, 25, 35, 40]);
   }
 
+  public playYourTurn() {
+    const ctx = this.ensureContext();
+    if (ctx) {
+      const now = ctx.currentTime;
+      [659.25, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.09);
+        gain.gain.setValueAtTime(0.16, now + i * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.09);
+        osc.stop(now + i * 0.09 + 0.24);
+      });
+    }
+    // Distinct haptic pulse so the player immediately feels it's their turn!
+    this.vibrate([85, 55, 130]);
+  }
+
   public playAlert() {
     const ctx = this.ensureContext();
     if (!ctx) return;

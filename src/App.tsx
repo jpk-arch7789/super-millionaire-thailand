@@ -1,9 +1,8 @@
 import React, { useEffect } from 'react';
 import { Trophy } from 'lucide-react';
-import { BOARD_TILES } from './data/boardData';
+import { Board2D } from './components/Board2D';
 import { GameHUD } from './components/GameHUD';
 import { Lobby } from './components/Lobby';
-import { GameScene3D } from './components/three/GameScene3D';
 import { useGameStore } from './store/gameStore';
 
 export const App: React.FC = () => {
@@ -48,18 +47,18 @@ export const App: React.FC = () => {
           s.payBail();
         }
         s.triggerDiceRoll(0.9 + Math.random() * 0.5);
-      }, 850);
+      }, 750);
       return () => clearTimeout(t);
     }
 
     if (phase === 'action') {
       if (cardDraw && cardDraw.pickedIndex === null) {
-        const t = setTimeout(() => s.pickCardChoice(Math.floor(Math.random() * 3)), 850);
+        const t = setTimeout(() => s.pickCardChoice(Math.floor(Math.random() * 3)), 750);
         return () => clearTimeout(t);
       }
 
       if (activeCard || (cardDraw && cardDraw.pickedIndex !== null)) {
-        const t = setTimeout(() => s.dismissCard(), 1200);
+        const t = setTimeout(() => s.dismissCard(), 1100);
         return () => clearTimeout(t);
       }
 
@@ -70,7 +69,7 @@ export const App: React.FC = () => {
           } else {
             s.skipPurchase();
           }
-        }, 900);
+        }, 850);
         return () => clearTimeout(t);
       }
 
@@ -81,28 +80,24 @@ export const App: React.FC = () => {
           } else {
             s.skipBuildPrompt();
           }
-        }, 850);
+        }, 800);
         return () => clearTimeout(t);
       }
 
-      // AI handles negative cash or ends turn
-      const t = setTimeout(() => {
-        const latest = useGameStore.getState();
-        const me = latest.players[latest.currentPlayerIndex];
-        if (!me) return;
-
-        if (me.cash < 0) {
+      if (player.cash < 0) {
+        const t = setTimeout(() => {
+          const latest = useGameStore.getState();
+          const me = latest.players[latest.currentPlayerIndex];
+          if (!me || me.cash >= 0) return;
           const availLoan = latest.getMaxLoanAmount(me.id) - me.loan;
           if (availLoan >= Math.abs(me.cash)) {
             latest.takeBankLoan(Math.ceil(Math.abs(me.cash) / 10000) * 10000);
           } else {
             latest.declareBankruptcy();
-            return;
           }
-        }
-        latest.endTurn();
-      }, 950);
-      return () => clearTimeout(t);
+        }, 800);
+        return () => clearTimeout(t);
+      }
     }
   }, [screen, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
 
@@ -112,7 +107,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="w-screen h-dvh relative overflow-hidden bg-[#0F172A]">
-      <GameScene3D />
+      <Board2D />
       <GameHUD />
 
       {screen === 'gameover' && winner && (
