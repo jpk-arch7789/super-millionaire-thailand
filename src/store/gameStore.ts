@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
 import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData';
+import { getCareerById } from '../data/careersData';
 import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
@@ -58,7 +59,7 @@ export interface CashPopup {
 }
 
 export interface GameState {
-  screen: 'lobby' | 'playing' | 'gameover';
+  screen: 'lobby' | 'career_wheel' | 'playing' | 'gameover';
   playMode: 'local' | 'online';
   roomCode: string | null;
   myPlayerId: string | null;
@@ -117,6 +118,8 @@ export interface GameState {
   joinOnlineRoom: (roomCode: string, playerName: string, token: TokenStyle) => void;
   tryAutoReconnect: () => void;
   startOnlineMatch: () => void;
+  assignCareerToPlayer: (playerId: string, careerId: string) => void;
+  finishCareerSelection: () => void;
   leaveGame: () => void;
   skipDisconnectedTurn: () => void;
 
@@ -429,31 +432,37 @@ export const useGameStore = create<GameState>((set, get) => {
     const hasBrownTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('brown');
     const baseBonus = exactLanding ? 40000 : 20000;
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
+    const pilotBonus = player.careerId === 'pilot' ? 3000 : 0;
 
-    // Bank Deposit Interest (only from non-collapsed banks!)
+    // Bank Deposit Interest (only from non-collapsed banks! Banker gets +5% extra rate!)
     let depositInterest = 0;
     const deposits = player.deposits || {};
+    const extraBankerRate = player.careerId === 'banker' ? 0.05 : 0;
     for (const bank of BANKS) {
       const depAmt = deposits[bank.id] || 0;
       if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
-        depositInterest += Math.round(depAmt * bank.interestRate);
+        depositInterest += Math.round(depAmt * (bank.interestRate + extraBankerRate));
       }
     }
 
-    // Side Business Passive Income
+    // Side Business Passive Income (Programmer gets +15%!)
     let businessIncome = 0;
     for (const bizId of player.businesses || []) {
       const biz = BUSINESSES.find((b) => b.id === bizId);
       if (biz) businessIncome += biz.incomePerLap;
     }
+    if (player.careerId === 'programmer' && businessIncome > 0) {
+      businessIncome = Math.round(businessIncome * 1.15);
+    }
 
-    const totalGain = baseBonus + treasureBonus + depositInterest + businessIncome;
+    const totalGain = baseBonus + treasureBonus + pilotBonus + depositInterest + businessIncome;
 
     let loanInterest = 0;
     let newLoanRounds = player.loanRoundsLeft;
     if (player.loan > 0) {
       const hasRedTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('red');
-      const rate = hasRedTreasure ? 0.05 : 0.1;
+      const isBanker = player.careerId === 'banker';
+      const rate = hasRedTreasure || isBanker ? 0.05 : 0.1;
       loanInterest = Math.round(player.loan * rate);
       newLoanRounds = Math.max(0, player.loanRoundsLeft - 1);
     }
@@ -592,8 +601,9 @@ export const useGameStore = create<GameState>((set, get) => {
 
     if (tile.type === 'tax') {
       const hasCrown = s.rules.enableTreasures && player.unlockedTreasures.includes('darkblue');
+      const isSocialite = player.careerId === 'socialite';
       const rawTax = tile.taxAmount ?? 10000;
-      const finalTax = hasCrown ? Math.round(rawTax * 0.5) : rawTax;
+      const finalTax = hasCrown || isSocialite ? Math.round(rawTax * 0.5) : rawTax;
       sound.playAlert();
       set((cur) => ({
         players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash - finalTax } : p)),
@@ -614,6 +624,13 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (tile.type === 'chance' || tile.type === 'treasure') {
+      if (player.careerId === 'fortuneteller') {
+        set((cur) => ({
+          players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 2000 } : p)),
+        }));
+        recordTransaction(playerId, 2000, '🔮', 'โบนัสหมอดูแม่นๆ (เปิดเซียมซี/สมบัติ)', 'อาชีพ');
+        emitCashTransfer('bank', playerId, 2000, 'โบนัสหมอดู');
+      }
       const deck = tile.type === 'chance' ? CHANCE_CARDS : TREASURE_CARDS;
       const shuffled = [...deck].sort(() => Math.random() - 0.5);
       const choices = shuffled.slice(0, 3);
@@ -641,8 +658,10 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (!propState.ownerId) {
+      const basePrice = tile.price ?? 10000;
+      const finalPrice = player.careerId === 'realtor' ? Math.round(basePrice * 0.85) : basePrice;
       set({
-        pendingPurchase: { tileId: tile.id, price: tile.price ?? 10000 },
+        pendingPurchase: { tileId: tile.id, price: finalPrice },
         phase: 'action',
       });
       broadcastSync();
@@ -650,6 +669,52 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (propState.ownerId === playerId) {
+      // Career Bonuses when landing on YOUR OWN land!
+      if (player.careerId === 'chef') {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 3000 } : p)) }));
+        recordTransaction(playerId, 3000, '👨‍🍳', `เชฟเปิดครัวที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 3000, 'ทิปเชฟ');
+        spawnCashPopup(player.name, 3000, 'ทิปเชฟ +3,000฿');
+      } else if (player.careerId === 'influencer') {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 2000 } : p)) }));
+        recordTransaction(playerId, 2000, '📸', `อินฟลูฯ ถ่ายคอนเทนต์ที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 2000, 'สปอนเซอร์');
+        spawnCashPopup(player.name, 2000, 'สปอนเซอร์ +2,000฿');
+      } else if (player.careerId === 'live_seller') {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 2500 } : p)) }));
+        recordTransaction(playerId, 2500, '🛍️', `แม่ค้าไลฟ์สดที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 2500, 'ไลฟ์สด');
+        spawnCashPopup(player.name, 2500, 'ไลฟ์สด +2,500฿');
+      } else if (player.careerId === 'trader') {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 2000 } : p)) }));
+        recordTransaction(playerId, 2000, '📈', `เซียนหุ้นรับปันผลที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 2000, 'ปันผลเซียนหุ้น');
+        spawnCashPopup(player.name, 2000, 'ปันผล +2,000฿');
+      } else if (player.careerId === 'farmer' && propState.houses === 0) {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 3000 } : p)) }));
+        recordTransaction(playerId, 3000, '🌾', `เกษตรกรเก็บผลผลิตที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 3000, 'ขายผลผลิต');
+        spawnCashPopup(player.name, 3000, 'ขายผลผลิต +3,000฿');
+      } else if (player.careerId === 'singer') {
+        const others = s.players.filter((p) => p.id !== playerId && !p.bankrupt);
+        const total = others.length * 1000;
+        if (total > 0) {
+          set((cur) => ({
+            players: cur.players.map((p) => {
+              if (p.id === playerId) return { ...p, cash: p.cash + total };
+              if (!p.bankrupt) return { ...p, cash: p.cash - 1000 };
+              return p;
+            }),
+          }));
+          recordTransaction(playerId, total, '🎤', `ซุปตาร์จัดคอนเสิร์ตที่ ${tile.shortName}`, 'เพื่อนทุกคน');
+          for (const o of others) {
+            recordTransaction(o.id, -1000, '🎤', `ซื้อบัตรคอนเสิร์ต ${player.name}`, player.name);
+            emitCashTransfer(o.id, playerId, 1000, 'บัตรคอนเสิร์ต');
+          }
+          spawnCashPopup(player.name, total, 'คอนเสิร์ตซุปตาร์!');
+        }
+      }
+
       const canUpgrade =
         tile.type === 'property' &&
         !propState.mortgaged &&
@@ -669,7 +734,7 @@ export const useGameStore = create<GameState>((set, get) => {
         pushLog('🏡', `${player.name} กลับมาเยี่ยมที่ดินตัวเอง (${tile.name})`);
         set({ phase: 'action' });
         broadcastSync();
-        scheduleAutoNextTurn(850);
+        scheduleAutoNextTurn(950);
       }
       return;
     }
@@ -694,15 +759,36 @@ export const useGameStore = create<GameState>((set, get) => {
     const diceSum = s.dice[0] + s.dice[1];
     const rent = s.calculateRent(tile.id, diceSum, playerId);
 
+    // Career cashback when landing on OTHER player's land (Rider +2,000 / Police +1,500)!
+    const cashback = player.careerId === 'rider' ? 2000 : player.careerId === 'police' ? 1500 : 0;
+
+    if (rent === 0) {
+      pushLog('✨', `${player.name} ใช้สกิลอาชีพผ่าน ${tile.name} ฟรี!`, true);
+      set({ phase: 'action' });
+      broadcastSync();
+      scheduleAutoNextTurn(950);
+      return;
+    }
+
     set((cur) => ({
       players: cur.players.map((p) => {
-        if (p.id === playerId) return { ...p, cash: p.cash - rent };
+        if (p.id === playerId) return { ...p, cash: p.cash - rent + cashback };
         if (p.id === owner.id) return { ...p, cash: p.cash + rent };
         return p;
       }),
       phase: 'action',
     }));
     recordTransaction(playerId, -rent, '💸', `จ่ายค่าผ่านทาง ${tile.shortName}`, owner.name);
+    if (cashback > 0) {
+      recordTransaction(
+        playerId,
+        cashback,
+        player.careerId === 'rider' ? '🚚' : '👮',
+        player.careerId === 'rider' ? 'ทิปไรเดอร์ส่งของ' : 'สารวัตรปรับค่าจอดรถ',
+        'อาชีพ'
+      );
+      emitCashTransfer('bank', playerId, cashback, 'โบนัสอาชีพ');
+    }
     recordTransaction(owner.id, rent, '🤑', `รับค่าผ่านทาง ${tile.shortName}`, player.name);
     emitCashTransfer(playerId, owner.id, rent, `ค่าผ่านทาง ${tile.shortName}`);
     sound.playAlert();
@@ -936,7 +1022,7 @@ export const useGameStore = create<GameState>((set, get) => {
       }));
 
       set({
-        screen: 'playing',
+        screen: 'career_wheel',
         playMode: 'local',
         roomCode: null,
         myPlayerId: players[0]?.id ?? null,
@@ -1042,20 +1128,51 @@ export const useGameStore = create<GameState>((set, get) => {
         timestamp: Date.now(),
       }));
       set({
-        screen: 'playing',
+        screen: 'career_wheel',
         currentPlayerIndex: 0,
         roundNumber: 1,
         turnCount: 0,
         properties: createInitialProperties(),
         freeParkingPot: 10000,
+        banksState: createInitialBanksState(),
+        stocksState: createInitialStocksState(),
         phase: 'idle',
-        logs: [makeLog('🎲', `เริ่มเกมออนไลน์ห้อง #${s.roomCode}!`)],
+        logs: [makeLog('🎡', `เริ่มหมุนวงล้อสุ่มอาชีพห้อง #${s.roomCode}!`)],
         transactions: initialTx,
       });
       broadcastSync();
       sound.playFanfare();
-      if (s.players[0]?.id === s.myPlayerId) {
-        showTurnBanner('🎲 ถึงตาคุณเริ่มคนแรก! ทอยลูกเต๋าเลย', true);
+    },
+
+    assignCareerToPlayer: (playerId, careerId) => {
+      const career = getCareerById(careerId);
+      const isSocialite = careerId === 'socialite';
+      set((cur) => ({
+        players: cur.players.map((p) =>
+          p.id === playerId
+            ? { ...p, careerId, cash: p.cash + (isSocialite ? 25000 : 0) }
+            : p
+        ),
+      }));
+      if (isSocialite) {
+        recordTransaction(playerId, 25000, '👑', 'เงินขวัญถุงอาชีพลูกคุณหนูไฮโซ', 'อาชีพ');
+      }
+      if (career) {
+        const p = get().players.find((x) => x.id === playerId);
+        pushLog(career.emoji, `${p?.name} ได้อาชีพ "${career.name}"! (${career.abilitySummary})`);
+      }
+      broadcastSync();
+    },
+
+    finishCareerSelection: () => {
+      const s = get();
+      if (s.screen !== 'career_wheel') return;
+      set({ screen: 'playing', phase: 'idle' });
+      broadcastSync();
+      sound.playFanfare();
+      const first = s.players[0];
+      if (first && (s.playMode === 'local' || first.id === s.myPlayerId)) {
+        showTurnBanner(`🎲 ตาของ ${first.name}! ทอยลูกเต๋าเลย`, true);
       }
     },
 
@@ -1224,14 +1341,15 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = s.players[s.currentPlayerIndex];
       const tile = BOARD_TILES[tileId];
       if (!player || !tile || !tile.price) return;
-      if (player.cash < tile.price) {
+      const actualPrice = player.careerId === 'realtor' ? Math.round(tile.price * 0.85) : tile.price;
+      if (player.cash < actualPrice) {
         pushLog('⚠️', 'เงินสดไม่พอซื้อที่ดินนี้ (ลองกู้ธนาคารหรือจำนองโฉนดก่อนนะ)', true);
         return;
       }
 
       set((cur) => ({
         players: cur.players.map((p) =>
-          p.id === player.id ? { ...p, cash: p.cash - (tile.price ?? 0) } : p
+          p.id === player.id ? { ...p, cash: p.cash - actualPrice } : p
         ),
         properties: {
           ...cur.properties,
@@ -1239,11 +1357,11 @@ export const useGameStore = create<GameState>((set, get) => {
         },
         pendingPurchase: null,
       }));
-      recordTransaction(player.id, -tile.price, tile.emoji, `ซื้อโฉนด ${tile.shortName}`, 'ธนาคาร');
-      emitCashTransfer(player.id, 'bank', tile.price, `ซื้อ ${tile.shortName}`);
+      recordTransaction(player.id, -actualPrice, tile.emoji, `ซื้อโฉนด ${tile.shortName}`, 'ธนาคาร');
+      emitCashTransfer(player.id, 'bank', actualPrice, `ซื้อ ${tile.shortName}`);
       sound.playCash();
-      spawnCashPopup(player.name, -tile.price, `ซื้อ ${tile.shortName}`);
-      pushLog('📜', `${player.name} ซื้อโฉนด ${tile.name} ราคา ${formatBaht(tile.price)}!`, true);
+      spawnCashPopup(player.name, -actualPrice, `ซื้อ ${tile.shortName}`);
+      pushLog('📜', `${player.name} ซื้อโฉนด ${tile.name} ราคา ${formatBaht(actualPrice)}!`, true);
       checkTreasuresForPlayer(player.id);
       broadcastSync();
       scheduleAutoNextTurn(900);
@@ -1603,7 +1721,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.houses <= 0) return;
 
-      const refund = Math.round((tile.houseCost ?? 5000) * 0.5);
+      const refund = Math.round((tile.houseCost ?? 5000) * (player.careerId === 'realtor' ? 0.75 : 0.5));
       set((cur) => ({
         players: cur.players.map((p) => (p.id === player.id ? { ...p, cash: p.cash + refund } : p)),
         properties: { ...cur.properties, [tileId]: { ...prop, houses: prop.houses - 1 } },
@@ -1788,7 +1906,8 @@ export const useGameStore = create<GameState>((set, get) => {
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       const st = STOCKS.find((x) => x.id === stockId);
-      const price = s.stocksState[stockId]?.price ?? st?.initialPrice ?? 0;
+      const rawPrice = s.stocksState[stockId]?.price ?? st?.initialPrice ?? 0;
+      const price = player?.careerId === 'trader' ? Math.round(rawPrice * 0.9) : rawPrice;
       const cost = price * shares;
       if (!player || !st || shares <= 0 || player.cash < cost) return;
 
@@ -1879,18 +1998,21 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      if (!player || !player.inJail || player.cash < 5000) return;
+      const bailCost = player?.careerId === 'doctor' ? 0 : 5000;
+      if (!player || !player.inJail || player.cash < bailCost) return;
 
       set((cur) => ({
         players: cur.players.map((p) =>
-          p.id === player.id ? { ...p, inJail: false, jailTurns: 0, cash: p.cash - 5000 } : p
+          p.id === player.id ? { ...p, inJail: false, jailTurns: 0, cash: p.cash - bailCost } : p
         ),
-        freeParkingPot: cur.freeParkingPot + 5000,
+        freeParkingPot: cur.freeParkingPot + bailCost,
       }));
-      recordTransaction(player.id, -5000, '🔓', 'จ่ายค่าประกันตัวออกจากคุก', 'กองกลาง');
-      emitCashTransfer(player.id, 'pot', 5000, 'ประกันตัว');
+      if (bailCost > 0) {
+        recordTransaction(player.id, -bailCost, '🔓', 'จ่ายค่าประกันตัวออกจากคุก', 'กองกลาง');
+        emitCashTransfer(player.id, 'pot', bailCost, 'ประกันตัว');
+      }
       sound.playCash();
-      pushLog('🔓', `${player.name} จ่ายค่าประกันตัว 5,000฿ ออกจากคุกแล้ว!`, true);
+      pushLog('🔓', bailCost === 0 ? `${player.name} (คุณหมอใจดี) ออกจากคุกฟรี!` : `${player.name} จ่ายค่าประกันตัว 5,000฿ ออกจากคุกแล้ว!`, true);
       broadcastSync();
     },
 
@@ -2095,6 +2217,8 @@ export const useGameStore = create<GameState>((set, get) => {
       if (s.activeFestival?.buildDiscount) {
         cost = Math.round(cost * (1 - s.activeFestival.buildDiscount));
       }
+      if (player?.careerId === 'engineer') cost = Math.round(cost * 0.7);
+      else if (player?.careerId === 'architect') cost = Math.round(cost * 0.8);
       return cost;
     },
 
@@ -2110,12 +2234,14 @@ export const useGameStore = create<GameState>((set, get) => {
 
       let rent = 0;
       if (tile.type === 'station') {
+        if (payer?.careerId === 'pilot') return 0; // Pilot flies free!
         const ownedStations = [5, 15, 25, 35].filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = [0, 2500, 5000, 10000, 20000][ownedStations] ?? 2500;
         if (s.rules.enableTreasures && payer?.unlockedTreasures.includes('yellow')) {
           rent = Math.round(rent * 0.5);
         }
       } else if (tile.type === 'utility') {
+        if (payer?.careerId === 'programmer') return 0; // Programmer uses EV/5G free!
         const ownedUtils = [12, 28].filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = diceSum * (ownedUtils >= 2 ? 1000 : 400);
       } else if (tile.type === 'property' && tile.rent) {
@@ -2125,6 +2251,21 @@ export const useGameStore = create<GameState>((set, get) => {
         } else {
           rent = tile.rent[Math.min(5, prop.houses)] ?? tile.rent[0];
         }
+      }
+
+      // Owner Career Buffs
+      if (prop.houses > 0) {
+        if (owner.careerId === 'hotel_tycoon') rent = Math.round(rent * 1.2);
+        else if (owner.careerId === 'architect') rent = Math.round(rent * 1.15);
+      }
+
+      // Payer Career Discounts
+      if (payer?.careerId === 'influencer') rent = Math.round(rent * 0.7);
+      else if (payer?.careerId === 'lawyer') rent = Math.round(rent * 0.75);
+      else if (payer?.careerId === 'doctor' || payer?.careerId === 'fortuneteller') rent = Math.round(rent * 0.8);
+      else if (payer?.careerId === 'live_seller') rent = Math.round(rent * 0.9);
+      else if (payer?.careerId === 'tuktuk_driver' && (tile.id === 37 || tile.id === 39 || tile.type === 'station')) {
+        rent = Math.round(rent * 0.6);
       }
 
       if (s.rules.enableTreasures) {

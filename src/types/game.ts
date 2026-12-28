@@ -44,6 +44,7 @@ export interface Player {
   name: string;
   color: string;
   token: TokenStyle;
+  careerId?: string;
   isAI: boolean;
   connected?: boolean;
   position: number;

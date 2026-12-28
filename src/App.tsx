@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Trophy } from 'lucide-react';
 import { Board2D } from './components/Board2D';
+import { CareerWheelModal } from './components/CareerWheelModal';
 import { GameHUD } from './components/GameHUD';
 import { Lobby } from './components/Lobby';
 import { useGameStore } from './store/gameStore';
@@ -103,6 +104,10 @@ export const App: React.FC = () => {
 
   if (screen === 'lobby') {
     return <Lobby />;
+  }
+
+  if (screen === 'career_wheel') {
+    return <CareerWheelModal />;
   }
 
   return (

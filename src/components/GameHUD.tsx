@@ -21,6 +21,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { BOARD_TILES } from '../data/boardData';
+import { getCareerById } from '../data/careersData';
 import { useGameStore } from '../store/gameStore';
 import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
@@ -158,13 +159,14 @@ export const GameHUD: React.FC = () => {
                 const tileName = BOARD_TILES[p.position]?.shortName || 'START';
                 const offline = playMode === 'online' && p.connected === false;
                 const ownedCount = Object.values(properties).filter((pr) => pr.ownerId === p.id).length;
+                const career = getCareerById(p.careerId);
 
                 return (
                   <button
                     key={p.id}
                     id={`cash-target-${p.id}`}
                     onClick={() => triggerBoardCommand('focus_tile', p.position)}
-                    title={`แตะเพื่อซูมดูตำแหน่งของ ${p.name}`}
+                    title={career ? `${career.emoji} ${career.name}: ${career.abilitySummary}` : `แตะเพื่อซูมดูตำแหน่งของ ${p.name}`}
                     style={{ borderColor: active ? '#FACC15' : p.color }}
                     className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 border-[2.5px] shadow-md transition shrink-0 active:scale-95 ${
                       active ? 'ring-2 ring-amber-400 scale-[1.03]' : ''
@@ -186,9 +188,13 @@ export const GameHUD: React.FC = () => {
                         ฿{p.cash.toLocaleString('th-TH')}
                       </div>
                       <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-600 leading-none mt-0.5">
-                        <span>⭐{p.unlockedTreasures.length}</span>
+                        {career && (
+                          <span className="px-1 py-[1px] rounded bg-amber-100 text-amber-900 font-extrabold truncate max-w-[58px]">
+                            {career.emoji}{career.shortName}
+                          </span>
+                        )}
                         <span>🏠{ownedCount}</span>
-                        <span className="flex items-center text-sky-700 truncate max-w-[52px]">
+                        <span className="flex items-center text-sky-700 truncate max-w-[48px]">
                           <MapPin className="w-2.5 h-2.5 shrink-0" />
                           {tileName}
                         </span>
