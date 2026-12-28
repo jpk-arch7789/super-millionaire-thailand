@@ -112,7 +112,7 @@ export const Lobby: React.FC = () => {
               <BookOpen className="w-3 h-3" /> กติกา
             </button>
             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-800 text-[11px] font-bold">
-              <Sparkles className="w-3 h-3 text-amber-500" /> 2.5D น่ารัก • ท่องเที่ยวทั่วไทย
+              <Sparkles className="w-3 h-3 text-amber-500" /> เกมกระดานน่ารัก • ท่องเที่ยวทั่วไทย
             </div>
             <h1 className="text-3xl font-black tracking-tight text-[#1D3557] drop-shadow-sm">
               👑 ซุปเปอร์เศรษฐี

@@ -8,7 +8,6 @@ import {
   Handshake,
   HelpCircle,
   Landmark,
-  Layers,
   LogOut,
   MapPin,
   Maximize2,
@@ -66,7 +65,6 @@ export const GameHUD: React.FC = () => {
     myPlayerId,
     isHost,
     autoFollow,
-    isometric,
     triggerDiceRoll,
     payBail,
     useJailCard,
@@ -74,7 +72,6 @@ export const GameHUD: React.FC = () => {
     sendReaction,
     triggerBoardCommand,
     toggleAutoFollow,
-    toggleIsometric,
     toggleMute,
     leaveGame,
     skipDisconnectedTurn,
@@ -310,15 +307,6 @@ export const GameHUD: React.FC = () => {
           }`}
         >
           <Camera className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={toggleIsometric}
-          title={isometric ? 'สลับเป็นมุมบน 2D' : 'สลับเป็นมุมเฉียง 2.5D'}
-          className={`w-8 h-8 rounded-xl active:scale-90 flex items-center justify-center transition ${
-            isometric ? 'bg-indigo-600 text-white shadow' : 'bg-slate-100 text-slate-600'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
         </button>
       </div>
 

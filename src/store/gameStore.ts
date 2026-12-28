@@ -834,7 +834,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     boardCommand: { type: 'reset', seq: 0 },
     autoFollow: true,
-    isometric: true,
+    isometric: false,
     muted: false,
 
     setRules: (partial) => set((s) => ({ rules: { ...s.rules, ...partial } })),
