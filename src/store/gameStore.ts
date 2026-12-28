@@ -98,9 +98,10 @@ export interface GameState {
   toast: { id: string; text: string; emoji: string } | null;
   turnBanner: { id: string; text: string } | null;
 
-  // 2D Board View Controls
+  // 2D / 2.5D Isometric Board View Controls
   boardCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
   autoFollow: boolean;
+  isometric: boolean;
   muted: boolean;
 
   // Actions
@@ -142,6 +143,7 @@ export interface GameState {
   setSelectedTileId: (tileId: number | null) => void;
   triggerBoardCommand: (type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile', tileId?: number) => void;
   toggleAutoFollow: () => void;
+  toggleIsometric: () => void;
   toggleMute: () => void;
 
   // Helpers
@@ -832,6 +834,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     boardCommand: { type: 'reset', seq: 0 },
     autoFollow: true,
+    isometric: true,
     muted: false,
 
     setRules: (partial) => set((s) => ({ rules: { ...s.rules, ...partial } })),
@@ -1747,6 +1750,7 @@ export const useGameStore = create<GameState>((set, get) => {
     triggerBoardCommand: (type, tileId) =>
       set((s) => ({ boardCommand: { type, tileId, seq: s.boardCommand.seq + 1 } })),
     toggleAutoFollow: () => set((s) => ({ autoFollow: !s.autoFollow })),
+    toggleIsometric: () => set((s) => ({ isometric: !s.isometric })),
     toggleMute: () => {
       const next = !get().muted;
       sound.muted = next;

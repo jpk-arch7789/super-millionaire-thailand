@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, ChevronDown, Copy, Play, Settings2, Share2, Sparkles, Users, Wifi } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { TokenStyle } from '../types/game';
+import { ChibiAvatar } from './ChibiAvatar';
 import { RulesModal } from './RulesModal';
 
 const TOKENS: { id: TokenStyle; label: string; emoji: string }[] = [
@@ -96,79 +97,82 @@ export const Lobby: React.FC = () => {
   };
 
   return (
-    <div className="h-dvh w-full overflow-y-auto overscroll-contain bg-gradient-to-b from-[#1D3557] via-[#162C46] to-[#0F172A] text-white">
-      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8">
-        <div className="w-full max-w-md bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-4 shadow-2xl space-y-3.5">
+    <div
+      className="h-dvh w-full overflow-y-auto overscroll-contain bg-gradient-to-b from-[#38BDF8] via-[#7DD3FC] to-[#4ADE80] text-slate-900 relative"
+      style={{ backgroundImage: "url('/bg-thailand.jpg')", backgroundSize: 'cover', backgroundPosition: 'center' }}
+    >
+      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8 bg-sky-900/25 backdrop-blur-[2px]">
+        <div className="w-full max-w-md bg-white/92 backdrop-blur-xl border-4 border-white rounded-[32px] p-4 shadow-2xl space-y-3.5">
           {/* Compact Header */}
           <div className="text-center space-y-0.5 relative">
             <button
               onClick={() => setShowGuideModal(true)}
-              className="absolute right-0 top-0 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-bold text-amber-200 flex items-center gap-1 active:scale-95 transition"
+              className="absolute right-0 top-0 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-white text-[11px] font-black text-slate-950 flex items-center gap-1 shadow active:scale-95 transition"
             >
               <BookOpen className="w-3 h-3" /> กติกา
             </button>
-            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-semibold">
-              <Sparkles className="w-3 h-3" /> รุ่นคลาสสิค 2D • ท่องเที่ยวทั่วไทย
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-800 text-[11px] font-bold">
+              <Sparkles className="w-3 h-3 text-amber-500" /> 2.5D น่ารัก • ท่องเที่ยวทั่วไทย
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent">
-              ซุปเปอร์เศรษฐี
+            <h1 className="text-3xl font-black tracking-tight text-[#1D3557] drop-shadow-sm">
+              👑 ซุปเปอร์เศรษฐี
             </h1>
-            <p className="text-[11px] text-slate-300">
-              เบา ลื่น ประหยัดแบต • เซียมซี • หีบสมบัติ 3 ใบ • กู้ธนาคารครบ
+            <p className="text-[11px] text-slate-600 font-medium">
+              เบา ลื่น ประหยัดแบต • เซียมซี • หีบสมบัติ • กู้ธนาคารครบ
             </p>
             {reconnectMessage && (
-              <div className="mt-2 px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold animate-pulse">
+              <div className="mt-2 px-3 py-1.5 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-800 text-xs font-bold animate-pulse">
                 🔄 {reconnectMessage}
               </div>
             )}
           </div>
 
           {/* Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-900/50 p-1 rounded-2xl">
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
             <button
               onClick={() => setTab('local')}
-              className={`py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
-                tab === 'local' ? 'bg-amber-400 text-slate-900 shadow-md' : 'text-slate-300 hover:text-white'
+              className={`py-2 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition ${
+                tab === 'local' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-600'
               }`}
             >
               <Users className="w-4 h-4" /> เล่นทันที
             </button>
             <button
               onClick={() => setTab('online')}
-              className={`py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
-                tab === 'online' ? 'bg-emerald-400 text-slate-900 shadow-md' : 'text-slate-300 hover:text-white'
+              className={`py-2 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition ${
+                tab === 'online' ? 'bg-emerald-500 text-white shadow' : 'text-slate-600'
               }`}
             >
               <Wifi className="w-4 h-4" /> ออนไลน์กับเพื่อน
             </button>
           </div>
 
-          {/* Player Name & 6-Column Compact Token Selector */}
+          {/* Player Name & 6-Column Chibi Selector */}
           <div className="space-y-2.5">
             <input
               type="text"
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
               maxLength={16}
-              className="w-full px-3.5 py-2 rounded-xl bg-slate-900/60 border border-white/15 text-sm text-white font-semibold focus:outline-none focus:border-amber-400"
+              className="w-full px-3.5 py-2 rounded-xl bg-slate-100 border-2 border-slate-200 text-sm text-slate-900 font-bold focus:outline-none focus:border-sky-400"
               placeholder="ตั้งชื่อเศรษฐีของคุณ..."
             />
 
             <div>
-              <div className="text-[11px] text-slate-300 font-medium mb-1">เลือกตัวหมาก 3D</div>
+              <div className="text-[11px] text-slate-600 font-bold mb-1">เลือกตัวละครน่ารัก</div>
               <div className="grid grid-cols-6 gap-1.5">
-                {TOKENS.map((t) => (
+                {TOKENS.map((t, idx) => (
                   <button
                     key={t.id}
                     onClick={() => setSelectedToken(t.id)}
-                    className={`py-1.5 px-1 rounded-xl border text-center transition ${
+                    className={`py-1.5 px-1 rounded-xl border-2 flex flex-col items-center transition ${
                       selectedToken === t.id
-                        ? 'bg-amber-400/25 border-amber-400 text-amber-200 scale-105'
-                        : 'bg-slate-900/40 border-white/10 text-slate-300'
+                        ? 'bg-amber-100 border-amber-400 scale-105 shadow'
+                        : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <div className="text-xl leading-none">{t.emoji}</div>
-                    <div className="text-[9px] font-medium mt-1 truncate">{t.label}</div>
+                    <ChibiAvatar token={t.id} color={PLAYER_COLORS[idx % PLAYER_COLORS.length]} size={36} />
+                    <div className="text-[9px] font-bold text-slate-700 mt-0.5 truncate w-full text-center">{t.label}</div>
                   </button>
                 ))}
               </div>
@@ -178,15 +182,15 @@ export const Lobby: React.FC = () => {
           {/* Local Mode Options & Primary CTA */}
           {tab === 'local' && (
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between bg-slate-900/40 px-3 py-2 rounded-xl border border-white/10">
-                <span className="text-xs text-slate-200 font-medium">จำนวนคู่แข่ง ({aiCount} คน)</span>
+              <div className="flex items-center justify-between bg-slate-100 px-3 py-2 rounded-xl border border-slate-200">
+                <span className="text-xs text-slate-700 font-bold">จำนวนคู่แข่ง ({aiCount} คน)</span>
                 <div className="flex gap-1.5">
                   {[1, 2, 3].map((n) => (
                     <button
                       key={n}
                       onClick={() => setAiCount(n)}
-                      className={`w-7 h-7 rounded-lg font-bold text-xs ${
-                        aiCount === n ? 'bg-amber-400 text-slate-900' : 'bg-white/10 text-slate-300'
+                      className={`w-7 h-7 rounded-lg font-black text-xs ${
+                        aiCount === n ? 'bg-amber-400 text-slate-950 shadow' : 'bg-white text-slate-600 border border-slate-200'
                       }`}
                     >
                       {n}
@@ -195,19 +199,19 @@ export const Lobby: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-300 px-1 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-slate-700 font-semibold px-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={passAndPlay}
                   onChange={(e) => setPassAndPlay(e.target.checked)}
-                  className="accent-emerald-400 w-4 h-4"
+                  className="accent-emerald-500 w-4 h-4"
                 />
                 <span>ผลัดกันเล่นเครื่องเดียวกับเพื่อน (ปิดบอท AI)</span>
               </label>
 
               <button
                 onClick={handleStartLocal}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-extrabold text-base shadow-lg shadow-amber-500/25 active:scale-95 transition flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-full bg-gradient-to-b from-[#FFE066] via-[#FACC15] to-[#F59E0B] text-slate-950 font-black text-base shadow-[0_4px_0_#B45309] border-2 border-white active:translate-y-0.5 transition flex items-center justify-center gap-2"
               >
                 <Play className="w-5 h-5 fill-current" /> เริ่มท่องเที่ยวทั่วไทยเลย!
               </button>
@@ -231,11 +235,11 @@ export const Lobby: React.FC = () => {
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                   placeholder="ใส่รหัสห้อง 6 หลัก"
                   maxLength={6}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-900/60 border border-white/15 text-center tracking-widest font-bold text-sm text-white uppercase focus:outline-none focus:border-emerald-400"
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-slate-100 border-2 border-slate-200 text-center tracking-widest font-black text-sm text-slate-900 uppercase focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   onClick={() => joinCode.length >= 4 && joinOnlineRoom(joinCode, playerName.trim() || 'เพื่อน', selectedToken)}
-                  className="px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 font-bold text-sm"
+                  className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-black text-sm shadow"
                 >
                   เข้าห้อง
                 </button>
@@ -250,10 +254,10 @@ export const Lobby: React.FC = () => {
 
           {/* Online Waiting Room */}
           {tab === 'online' && roomCode && (
-            <div className="space-y-2.5 bg-emerald-950/50 border border-emerald-400/30 rounded-2xl p-3.5">
+            <div className="space-y-2.5 bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3.5">
               <div className="text-center">
-                <div className="text-[11px] text-emerald-300">รหัสห้องของคุณ</div>
-                <div className="text-2xl font-black tracking-[0.2em] text-amber-300">{roomCode}</div>
+                <div className="text-[11px] font-bold text-emerald-700">รหัสห้องของคุณ</div>
+                <div className="text-2xl font-black tracking-[0.2em] text-emerald-950">{roomCode}</div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -265,18 +269,18 @@ export const Lobby: React.FC = () => {
                 </button>
                 <button
                   onClick={copyRoomLink}
-                  className="py-2 rounded-xl bg-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  className="py-2 rounded-xl bg-white border border-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
                 >
                   <Copy className="w-4 h-4" /> {copied ? 'คัดลอกแล้ว!' : 'คัดลอกลิงก์'}
                 </button>
               </div>
 
               <div className="space-y-1">
-                <div className="text-[11px] text-slate-300">ผู้เล่นในห้อง ({players.length}/6)</div>
+                <div className="text-[11px] font-bold text-slate-600">ผู้เล่นในห้อง ({players.length}/6)</div>
                 {players.map((p) => (
-                  <div key={p.id} className="flex items-center gap-2 bg-slate-900/50 px-2.5 py-1.5 rounded-lg text-xs">
+                  <div key={p.id} className="flex items-center gap-2 bg-white border border-emerald-200 px-2.5 py-1.5 rounded-lg text-xs text-slate-900">
                     <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span className="font-semibold">{p.name}</span>
+                    <span className="font-bold">{p.name}</span>
                   </div>
                 ))}
               </div>
@@ -285,40 +289,40 @@ export const Lobby: React.FC = () => {
                 <button
                   onClick={startOnlineMatch}
                   disabled={players.length < 2}
-                  className="w-full py-2.5 rounded-xl bg-amber-400 disabled:opacity-40 text-slate-950 font-extrabold text-sm"
+                  className="w-full py-2.5 rounded-xl bg-amber-400 disabled:opacity-40 text-slate-950 font-black text-sm shadow"
                 >
                   {players.length < 2 ? 'รอเพื่อนเข้าห้องอย่างน้อย 1 คน...' : '🚀 เริ่มเกมออนไลน์เลย!'}
                 </button>
               ) : (
-                <p className="text-center text-xs text-emerald-200 animate-pulse">รอหัวหน้าห้องกดเริ่มเกม...</p>
+                <p className="text-center text-xs font-bold text-emerald-700 animate-pulse">รอหัวหน้าห้องกดเริ่มเกม...</p>
               )}
             </div>
           )}
 
-          {/* Collapsible House Rules (keeps lobby clean & fits 1 screen!) */}
-          <div className="bg-slate-900/40 rounded-2xl border border-white/10 overflow-hidden">
+          {/* Collapsible House Rules */}
+          <div className="bg-slate-100 rounded-2xl border border-slate-200 overflow-hidden">
             <button
               onClick={() => setShowRules((v) => !v)}
-              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-200"
+              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700"
             >
               <span className="flex items-center gap-1.5">
-                <Settings2 className="w-3.5 h-3.5 text-amber-300" />
+                <Settings2 className="w-3.5 h-3.5 text-amber-600" />
                 ตั้งค่ากติกาห้อง (ทุน {rules.startingCash / 1000}K • สมบัติ • กู้เงิน)
               </span>
               <ChevronDown className={`w-4 h-4 transition-transform ${showRules ? 'rotate-180' : ''}`} />
             </button>
 
             {showRules && (
-              <div className="px-3.5 pb-3 pt-1 space-y-2.5 border-t border-white/10">
+              <div className="px-3.5 pb-3 pt-2 space-y-2.5 border-t border-slate-200 text-slate-700">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300">เงินทุนเริ่มต้น</span>
+                  <span className="font-semibold">เงินทุนเริ่มต้น</span>
                   <div className="flex gap-1.5">
                     {[150000, 200000].map((amt) => (
                       <button
                         key={amt}
                         onClick={() => setRules({ startingCash: amt })}
-                        className={`px-2.5 py-1 rounded-lg font-bold ${
-                          rules.startingCash === amt ? 'bg-amber-400 text-slate-900' : 'bg-white/10 text-slate-300'
+                        className={`px-2.5 py-1 rounded-lg font-black ${
+                          rules.startingCash === amt ? 'bg-amber-400 text-slate-950' : 'bg-white text-slate-600 border border-slate-200'
                         }`}
                       >
                         {(amt / 1000).toLocaleString()}K

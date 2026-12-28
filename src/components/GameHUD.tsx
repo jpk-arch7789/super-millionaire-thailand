@@ -8,6 +8,7 @@ import {
   Handshake,
   HelpCircle,
   Landmark,
+  Layers,
   LogOut,
   MapPin,
   Maximize2,
@@ -23,6 +24,7 @@ import {
 import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
 import { CashTransferOverlay } from './CashTransferOverlay';
+import { ChibiAvatar } from './ChibiAvatar';
 import { LedgerModal } from './LedgerModal';
 import {
   BankModal,
@@ -46,10 +48,11 @@ const REACTIONS = [
 export const GameHUD: React.FC = () => {
   const {
     players,
+    properties,
     currentPlayerIndex,
+    roundNumber,
     phase,
     dice,
-    freeParkingPot,
     activeFestival,
     canRollAgain,
     pendingTrade,
@@ -62,14 +65,16 @@ export const GameHUD: React.FC = () => {
     playMode,
     myPlayerId,
     isHost,
+    autoFollow,
+    isometric,
     triggerDiceRoll,
     payBail,
     useJailCard,
     respondTrade,
     sendReaction,
     triggerBoardCommand,
-    autoFollow,
     toggleAutoFollow,
+    toggleIsometric,
     toggleMute,
     leaveGame,
     skipDisconnectedTurn,
@@ -136,18 +141,18 @@ export const GameHUD: React.FC = () => {
       {/* Flying Cash / Coin Transfer Overlay */}
       <CashTransferOverlay />
 
-      {/* TOP BAR (Player Wallet Cards + Minimizable + Tap to Zoom to Friend) */}
+      {/* TOP BAR: Glossy Colorful Chibi Player Cards */}
       <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 p-2 flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-1.5">
           {topMinimized ? (
             <button
               onClick={() => setTopMinimized(false)}
-              className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/85 border border-white/15 text-white text-xs font-bold backdrop-blur-md shadow"
+              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-full bg-white/95 border-2 border-sky-400 text-slate-900 text-xs font-extrabold shadow-lg"
             >
-              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: currentPlayer?.color }} />
+              {currentPlayer && <ChibiAvatar token={currentPlayer.token} color={currentPlayer.color} size={24} />}
               <span>ตาของ {currentPlayer?.name}</span>
-              <span className="text-amber-300">{currentPlayer?.cash.toLocaleString('th-TH')}฿</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
+              <span className="text-emerald-700">฿{currentPlayer?.cash.toLocaleString('th-TH')}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
             </button>
           ) : (
             <div className="pointer-events-auto flex gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 pr-1">
@@ -155,29 +160,42 @@ export const GameHUD: React.FC = () => {
                 const active = idx === currentPlayerIndex;
                 const tileName = BOARD_TILES[p.position]?.shortName || 'START';
                 const offline = playMode === 'online' && p.connected === false;
+                const ownedCount = Object.values(properties).filter((pr) => pr.ownerId === p.id).length;
+
                 return (
                   <button
                     key={p.id}
                     id={`cash-target-${p.id}`}
                     onClick={() => triggerBoardCommand('focus_tile', p.position)}
-                    title={`กดเพื่อซูมดูตำแหน่งของ ${p.name}`}
-                    className={`text-left px-2.5 py-1 rounded-2xl backdrop-blur-md border transition shrink-0 active:scale-95 ${
-                      active
-                        ? 'bg-amber-400/95 text-slate-950 border-white shadow-md'
-                        : 'bg-slate-900/78 text-white border-white/15'
-                    } ${p.bankrupt ? 'opacity-40 line-through' : ''}`}
+                    title={`แตะเพื่อซูมดูตำแหน่งของ ${p.name}`}
+                    style={{ borderColor: active ? '#FACC15' : p.color }}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 border-[2.5px] shadow-md transition shrink-0 active:scale-95 ${
+                      active ? 'ring-2 ring-amber-400 scale-[1.03]' : ''
+                    } ${p.bankrupt ? 'opacity-45 grayscale' : ''}`}
                   >
-                    <div className="flex items-center gap-1 text-[11px] font-bold">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
-                      <span className="truncate max-w-[64px]">{p.name}</span>
-                      {p.inJail && <span>🚔</span>}
-                      {offline && <span className="text-[9px] text-rose-500 font-black">•หลุด</span>}
-                    </div>
-                    <div className={`text-[11px] font-extrabold leading-tight ${p.cash < 0 ? 'text-rose-500' : ''}`}>
-                      {p.cash.toLocaleString('th-TH')}฿
-                    </div>
-                    <div className={`text-[9px] flex items-center gap-0.5 truncate max-w-[82px] ${active ? 'text-slate-800' : 'text-slate-300'}`}>
-                      <MapPin className="w-2.5 h-2.5 shrink-0" /> {tileName}
+                    <ChibiAvatar token={p.token} color={p.color} size={34} className="shrink-0" />
+                    <div className="text-left min-w-0">
+                      <div className="flex items-center gap-1 text-[10px] font-black text-slate-900 leading-tight">
+                        <span
+                          className="px-1.5 py-[1px] rounded-full text-white truncate max-w-[64px]"
+                          style={{ backgroundColor: p.color }}
+                        >
+                          {p.name}
+                        </span>
+                        {p.inJail && <span>🚔</span>}
+                        {offline && <span className="text-[9px] text-rose-600">หลุด</span>}
+                      </div>
+                      <div className={`text-xs font-black leading-tight mt-0.5 ${p.cash < 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                        ฿{p.cash.toLocaleString('th-TH')}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-600 leading-none mt-0.5">
+                        <span>⭐{p.unlockedTreasures.length}</span>
+                        <span>🏠{ownedCount}</span>
+                        <span className="flex items-center text-sky-700 truncate max-w-[52px]">
+                          <MapPin className="w-2.5 h-2.5 shrink-0" />
+                          {tileName}
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );
@@ -185,59 +203,62 @@ export const GameHUD: React.FC = () => {
             </div>
           )}
 
-          {/* Compact Utility Buttons */}
+          {/* Glossy Top-Right Utility Buttons */}
           <div className="pointer-events-auto flex items-center gap-1 shrink-0">
+            <div className="hidden sm:flex items-center px-2.5 py-1 rounded-xl bg-slate-900/80 border-2 border-white/60 text-white text-[11px] font-black shadow">
+              รอบ {roundNumber}
+            </div>
             <button
               onClick={() => setTopMinimized((v) => !v)}
               title={topMinimized ? 'แสดงแถบผู้เล่น' : 'ย่อแถบด้านบน'}
-              className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
+              className="p-1.5 rounded-xl bg-white/95 border-2 border-sky-400 text-sky-700 shadow active:scale-95"
             >
-              {topMinimized ? <ChevronDown className="w-4 h-4 text-sky-300" /> : <ChevronUp className="w-4 h-4 text-sky-300" />}
+              {topMinimized ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
             <button
               onClick={() => setOpenModal('rules')}
               title="คู่มือกติกาเกม"
-              className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
+              className="p-1.5 rounded-xl bg-amber-400 border-2 border-white text-slate-950 shadow active:scale-95"
             >
-              <HelpCircle className="w-4 h-4 text-amber-300" />
+              <HelpCircle className="w-4 h-4" />
             </button>
             <button
               onClick={toggleMute}
               title="เปิด/ปิดเสียง"
-              className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
+              className="p-1.5 rounded-xl bg-white/95 border-2 border-emerald-400 text-emerald-700 shadow active:scale-95"
             >
-              {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+              {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <button
               onClick={leaveGame}
               title="ออกจากเกม"
-              className="p-1.5 rounded-xl bg-slate-900/80 border border-white/15 text-white backdrop-blur-md active:scale-95"
+              className="p-1.5 rounded-xl bg-white/95 border-2 border-slate-300 text-slate-700 shadow active:scale-95"
             >
-              <LogOut className="w-4 h-4 text-slate-300" />
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Ultra-slim Status Row */}
-        {!topMinimized && (
+        {/* Slim Room / Festival Pills */}
+        {!topMinimized && (roomCode || activeFestival) && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <div className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold backdrop-blur-md shrink-0">
-              🅿️ กองกลาง {freeParkingPot.toLocaleString('th-TH')}฿
+            <div className="sm:hidden px-2 py-0.5 rounded-full bg-slate-900/80 border border-white/40 text-white text-[10px] font-black shrink-0">
+              รอบ {roundNumber}
             </div>
             {roomCode && (
-              <div className="px-2 py-0.5 rounded-full bg-indigo-950/80 border border-indigo-400/35 text-indigo-200 text-[10px] font-bold backdrop-blur-md shrink-0">
+              <div className="px-2.5 py-0.5 rounded-full bg-indigo-600/95 border border-white text-white text-[10px] font-extrabold shadow shrink-0">
                 ห้อง #{roomCode}
               </div>
             )}
             {activeFestival && (
-              <div className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-white text-[10px] font-extrabold shadow shrink-0">
+              <div className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 border border-white text-white text-[10px] font-extrabold shadow shrink-0">
                 {activeFestival.emoji} {activeFestival.name}
               </div>
             )}
           </div>
         )}
 
-        {/* Turn Banner (when it's your turn or double roll!) */}
+        {/* Turn Banner */}
         {turnBanner && (
           <div
             key={turnBanner.id}
@@ -251,48 +272,57 @@ export const GameHUD: React.FC = () => {
         {toast && !turnBanner && (
           <div
             key={toast.id}
-            className="self-center px-3.5 py-1 rounded-full bg-slate-950/85 border border-amber-300/50 text-amber-100 text-[11px] font-semibold shadow-lg backdrop-blur-md max-w-[92%] text-center"
+            className="self-center px-3.5 py-1 rounded-full bg-slate-900/90 border-2 border-amber-300 text-amber-100 text-[11px] font-bold shadow-lg max-w-[92%] text-center"
           >
             {toast.emoji} {toast.text}
           </div>
         )}
       </div>
 
-      {/* Floating Compact One-Thumb 2D Zoom Controls */}
-      <div className="pointer-events-auto fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-slate-900/70 backdrop-blur-md border border-white/15 p-1 rounded-2xl shadow-lg">
+      {/* Floating Compact One-Thumb Camera & 2.5D/2D Controls */}
+      <div className="pointer-events-auto fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-white/85 backdrop-blur-md border-2 border-white p-1 rounded-2xl shadow-xl">
         <button
           onClick={() => triggerBoardCommand('zoom_in')}
           title="ซูมเข้าใกล้"
-          className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
+          className="w-8 h-8 rounded-xl bg-sky-100 active:scale-90 text-sky-800 flex items-center justify-center"
         >
-          <ZoomIn className="w-4 h-4 text-amber-300" />
+          <ZoomIn className="w-4 h-4" />
         </button>
         <button
           onClick={() => triggerBoardCommand('zoom_out')}
           title="ซูมออก"
-          className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
+          className="w-8 h-8 rounded-xl bg-sky-100 active:scale-90 text-sky-800 flex items-center justify-center"
         >
-          <ZoomOut className="w-4 h-4 text-amber-300" />
+          <ZoomOut className="w-4 h-4" />
         </button>
         <button
           onClick={() => triggerBoardCommand('reset')}
           title="ดูทั้งกระดาน"
-          className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
+          className="w-8 h-8 rounded-xl bg-emerald-100 active:scale-90 text-emerald-800 flex items-center justify-center"
         >
-          <Maximize2 className="w-3.5 h-3.5 text-emerald-300" />
+          <Maximize2 className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={toggleAutoFollow}
-          title={autoFollow ? 'กำลังตามคนเดิน (กดเพื่อปิด)' : 'เปิดโหมดตามคนเดินอัตโนมัติ'}
+          title={autoFollow ? 'กำลังตามคนเดิน (กดเพื่อปิด)' : 'เปิดโหมดตามคนเดิน'}
           className={`w-8 h-8 rounded-xl active:scale-90 flex items-center justify-center transition ${
-            autoFollow ? 'bg-amber-400 text-slate-950 shadow' : 'bg-white/10 text-slate-300'
+            autoFollow ? 'bg-amber-400 text-slate-950 shadow' : 'bg-slate-100 text-slate-500'
           }`}
         >
           <Camera className="w-3.5 h-3.5" />
         </button>
+        <button
+          onClick={toggleIsometric}
+          title={isometric ? 'สลับเป็นมุมบน 2D' : 'สลับเป็นมุมเฉียง 2.5D'}
+          className={`w-8 h-8 rounded-xl active:scale-90 flex items-center justify-center transition ${
+            isometric ? 'bg-indigo-600 text-white shadow' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+        </button>
       </div>
 
-      {/* Floating Cash Popups (+20,000฿ / -15,000฿) */}
+      {/* Floating Cash Popups */}
       {cashPopups.length > 0 && (
         <div className="pointer-events-none fixed left-1/2 top-1/3 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
           {cashPopups.map((cp) => {
@@ -302,13 +332,13 @@ export const GameHUD: React.FC = () => {
                 key={cp.id}
                 className={`animate-float-cash px-4 py-1.5 rounded-full font-black text-sm shadow-2xl border-2 whitespace-nowrap ${
                   isGain
-                    ? 'bg-emerald-500 text-white border-emerald-200'
-                    : 'bg-rose-500 text-white border-rose-200'
+                    ? 'bg-emerald-500 text-white border-white'
+                    : 'bg-rose-500 text-white border-white'
                 }`}
               >
                 {isGain ? '🤑 +' : '💸 '}
                 {cp.amount.toLocaleString('th-TH')}฿
-                <span className="text-xs font-bold opacity-90 ml-1.5">({cp.playerName})</span>
+                <span className="text-xs font-bold opacity-95 ml-1.5">({cp.playerName})</span>
               </div>
             );
           })}
@@ -321,9 +351,9 @@ export const GameHUD: React.FC = () => {
           {reactions.slice(0, 2).map((r) => (
             <div
               key={r.id}
-              className="px-2.5 py-1 rounded-2xl bg-white/95 text-slate-900 text-[11px] font-bold shadow-lg flex items-center gap-1.5 border border-amber-300"
+              className="px-3 py-1 rounded-2xl bg-white/95 text-slate-900 text-xs font-extrabold shadow-lg flex items-center gap-1.5 border-2 border-amber-400"
             >
-              <span className="text-sm">{r.emoji}</span>
+              <span className="text-base">{r.emoji}</span>
               <span className="truncate">{r.playerName}: {r.text}</span>
             </div>
           ))}
@@ -332,8 +362,8 @@ export const GameHUD: React.FC = () => {
 
       {/* Incoming Trade Notification */}
       {pendingTrade && (playMode === 'local' || pendingTrade.toPlayerId === myPlayerId) && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-sm bg-white text-slate-900 rounded-2xl p-3.5 shadow-2xl border-2 border-blue-400 space-y-2">
-          <div className="font-extrabold text-sm">🤝 มีข้อเสนอแลกเปลี่ยนใหม่!</div>
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-sm bg-white text-slate-900 rounded-3xl p-4 shadow-2xl border-4 border-sky-400 space-y-2">
+          <div className="font-black text-sm">🤝 มีข้อเสนอแลกเปลี่ยนใหม่!</div>
           <p className="text-xs text-slate-600">
             เสนอเงิน {pendingTrade.offerCash.toLocaleString()}฿ + {pendingTrade.offerTileIds.length} โฉนด
             แลกกับเงิน {pendingTrade.requestCash.toLocaleString()}฿ + {pendingTrade.requestTileIds.length} โฉนด
@@ -342,18 +372,18 @@ export const GameHUD: React.FC = () => {
             <button onClick={() => respondTrade(false)} className="py-2 rounded-xl bg-slate-200 font-bold text-xs">
               ปฏิเสธ
             </button>
-            <button onClick={() => respondTrade(true)} className="py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">
+            <button onClick={() => respondTrade(true)} className="py-2 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">
               ตกลงแลกเลย!
             </button>
           </div>
         </div>
       )}
 
-      {/* BOTTOM MINIMIZABLE DOCK (Auto-Turn: No End Turn Button!) */}
+      {/* BOTTOM GLOSSY ARCADE DOCK (Minimizable!) */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-20 p-2.5 flex flex-col items-center">
         <div className="w-full max-w-md flex flex-col gap-1.5">
           {showReactions && !dockMinimized && (
-            <div className="pointer-events-auto grid grid-cols-2 gap-1.5 bg-slate-900/95 p-2 rounded-2xl border border-white/15 shadow-xl">
+            <div className="pointer-events-auto grid grid-cols-2 gap-1.5 bg-white/95 p-2 rounded-2xl border-2 border-pink-300 shadow-xl">
               {REACTIONS.map((r) => (
                 <button
                   key={r.text}
@@ -361,7 +391,7 @@ export const GameHUD: React.FC = () => {
                     sendReaction(r.emoji, r.text);
                     setShowReactions(false);
                   }}
-                  className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5"
+                  className="px-2.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-slate-900 text-xs font-bold flex items-center gap-1.5"
                 >
                   <span className="text-base">{r.emoji}</span> {r.text}
                 </button>
@@ -373,150 +403,153 @@ export const GameHUD: React.FC = () => {
           <div className="flex justify-center">
             <button
               onClick={() => setDockMinimized((v) => !v)}
-              className="pointer-events-auto px-3.5 py-0.5 rounded-full bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-200 flex items-center gap-1 backdrop-blur-md shadow"
+              className="pointer-events-auto px-3.5 py-0.5 rounded-full bg-white/90 border-2 border-sky-300 text-[10px] font-black text-slate-800 flex items-center gap-1 shadow"
             >
               {dockMinimized ? (
                 <>
-                  <ChevronUp className="w-3 h-3 text-amber-300" /> เปิดเมนู
+                  <ChevronUp className="w-3 h-3 text-sky-600" /> เปิดเมนู
                 </>
               ) : (
                 <>
-                  <ChevronDown className="w-3 h-3 text-slate-300" /> ย่อเมนูดูเต็มจอ
+                  <ChevronDown className="w-3 h-3 text-slate-500" /> ย่อเมนูดูเต็มจอ
                 </>
               )}
             </button>
           </div>
 
-          <div className="pointer-events-auto bg-slate-900/88 backdrop-blur-xl border border-white/15 rounded-3xl p-2.5 shadow-2xl space-y-2">
-            {/* Jail Quick Actions */}
-            {!dockMinimized && isHumanTurn && phase === 'idle' && currentPlayer?.inJail && (
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={payBail}
-                  disabled={currentPlayer.cash < 5000}
-                  className="py-2 rounded-xl bg-amber-500 disabled:opacity-40 text-slate-950 font-bold text-xs"
-                >
-                  จ่ายประกัน 5,000฿
-                </button>
-                <button
-                  onClick={useJailCard}
-                  disabled={currentPlayer.getOutOfJailCards <= 0}
-                  className="py-2 rounded-xl bg-emerald-500 disabled:opacity-40 text-slate-950 font-bold text-xs"
-                >
-                  ใช้บัตร VIP ({currentPlayer.getOutOfJailCards})
-                </button>
-              </div>
-            )}
-
-            {/* Host Rescue Button if active player disconnected */}
-            {isActivePlayerOffline && isHost && (
+          {/* Jail Quick Actions */}
+          {!dockMinimized && isHumanTurn && phase === 'idle' && currentPlayer?.inJail && (
+            <div className="pointer-events-auto grid grid-cols-2 gap-1.5">
               <button
-                onClick={skipDisconnectedTurn}
-                className="w-full py-2 rounded-xl bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow"
+                onClick={payBail}
+                disabled={currentPlayer.cash < 5000}
+                className="py-2 rounded-2xl bg-amber-400 border-2 border-white disabled:opacity-40 text-slate-950 font-black text-xs shadow"
               >
-                <FastForward className="w-3.5 h-3.5" /> {currentPlayer?.name} เน็ตหลุด — กดข้ามตาชั่วคราว
+                จ่ายประกัน 5,000฿
               </button>
-            )}
+              <button
+                onClick={useJailCard}
+                disabled={currentPlayer.getOutOfJailCards <= 0}
+                className="py-2 rounded-2xl bg-emerald-500 border-2 border-white disabled:opacity-40 text-white font-black text-xs shadow"
+              >
+                ใช้บัตร VIP ({currentPlayer.getOutOfJailCards})
+              </button>
+            </div>
+          )}
 
-            {/* Primary Auto-Turn Roll Bar */}
-            <div className="flex items-center gap-2">
-              {phase === 'idle' && (
-                <button
-                  onPointerDown={startCharge}
-                  onPointerUp={releaseRoll}
-                  onPointerCancel={releaseRoll}
-                  disabled={!isHumanTurn}
-                  className="touch-none flex-1 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/25 active:scale-95 transition flex items-center justify-center gap-2 relative overflow-hidden"
-                >
-                  {chargePower > 0 && (
-                    <div
-                      className="absolute inset-y-0 left-0 bg-white/35 transition-all"
-                      style={{ width: `${((chargePower - 0.6) / 1.0) * 100}%` }}
-                    />
-                  )}
-                  <Dices className="w-5 h-5 relative z-10 shrink-0" />
-                  <span className="relative z-10 truncate">
+          {/* Host Rescue Button if active player disconnected */}
+          {isActivePlayerOffline && isHost && (
+            <button
+              onClick={skipDisconnectedTurn}
+              className="pointer-events-auto w-full py-2 rounded-2xl bg-rose-500 border-2 border-white text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-lg"
+            >
+              <FastForward className="w-3.5 h-3.5" /> {currentPlayer?.name} เน็ตหลุด — กดข้ามตาชั่วคราว
+            </button>
+          )}
+
+          {/* BIG JUICY GOLDEN-YELLOW ARCADE ROLL BUTTON (just like reference image!) */}
+          <div className="pointer-events-auto flex items-center justify-center">
+            {phase === 'idle' && (
+              <button
+                onPointerDown={startCharge}
+                onPointerUp={releaseRoll}
+                onPointerCancel={releaseRoll}
+                disabled={!isHumanTurn}
+                className="touch-none w-full py-3 rounded-full bg-gradient-to-b from-[#FFE066] via-[#FACC15] to-[#F59E0B] disabled:opacity-65 text-slate-950 font-black text-base shadow-[0_5px_0_#B45309,0_10px_20px_rgba(0,0,0,0.3)] border-[3px] border-white active:translate-y-1 active:shadow-[0_2px_0_#B45309] transition flex items-center justify-center gap-2.5 relative overflow-hidden"
+              >
+                {chargePower > 0 && (
+                  <div
+                    className="absolute inset-y-0 left-0 bg-white/40 transition-all"
+                    style={{ width: `${((chargePower - 0.6) / 1.0) * 100}%` }}
+                  />
+                )}
+                <Dices className="w-6 h-6 relative z-10 shrink-0" />
+                <div className="relative z-10 text-left leading-tight">
+                  <div className="text-sm sm:text-base font-black">
                     {!isHumanTurn
                       ? `รอ ${currentPlayer?.name} ทอยลูกเต๋า...`
                       : chargePower > 0
-                        ? 'ปล่อยนิ้วเพื่อทอยเลย!'
-                        : 'แตะ / เขย่าเพื่อทอยลูกเต๋า!'}
-                  </span>
-                </button>
-              )}
-
-              {(phase === 'rolling' || phase === 'moving') && (
-                <div className="flex-1 py-2.5 rounded-2xl bg-slate-800 text-amber-300 font-extrabold text-xs sm:text-sm text-center animate-pulse">
-                  {phase === 'rolling' ? '🎲 กำลังทอยลูกเต๋า...' : `🏃 กำลังเดิน ${dice[0] + dice[1]} ช่อง...`}
+                        ? 'ปล่อยนิ้วเลย!'
+                        : 'ทอยลูกเต๋า'}
+                  </div>
+                  {isHumanTurn && chargePower === 0 && (
+                    <div className="text-[10px] font-bold text-amber-950/80">(กดเพื่อเริ่มเดิน / เขย่ามือถือ)</div>
+                  )}
                 </div>
-              )}
+              </button>
+            )}
 
-              {phase === 'action' && isNegativeCashBlocked && (
-                <button
-                  onClick={() => setOpenModal('bank')}
-                  className="flex-1 py-2.5 rounded-2xl bg-rose-600 text-white font-extrabold text-xs sm:text-sm shadow-lg animate-pulse"
-                >
-                  ⚠️ เงินติดลบ! กดเปิดธนาคารเพื่อกู้/จำนอง
-                </button>
-              )}
+            {(phase === 'rolling' || phase === 'moving') && (
+              <div className="w-full py-3 rounded-full bg-slate-900/90 border-2 border-amber-300 text-amber-300 font-black text-sm text-center shadow-lg animate-pulse">
+                {phase === 'rolling' ? '🎲 กำลังทอยลูกเต๋า...' : `🏃 กำลังเดิน ${dice[0] + dice[1]} ช่อง...`}
+              </div>
+            )}
 
-              {phase === 'action' && !isNegativeCashBlocked && (
-                <div className="flex-1 py-2.5 rounded-2xl bg-slate-800/90 text-emerald-300 font-bold text-xs text-center">
-                  {canRollAgain && !currentPlayer?.inJail
-                    ? '✨ ออกเบิ้ล! กำลังเตรียมทอยต่อ...'
-                    : '⏳ กำลังสลับตาอัตโนมัติ...'}
-                </div>
-              )}
-            </div>
+            {phase === 'action' && isNegativeCashBlocked && (
+              <button
+                onClick={() => setOpenModal('bank')}
+                className="w-full py-3 rounded-full bg-rose-600 border-2 border-white text-white font-black text-sm shadow-xl animate-pulse"
+              >
+                ⚠️ เงินติดลบ! กดเปิดธนาคารเพื่อกู้/จำนอง
+              </button>
+            )}
 
-            {/* 6-Button Compact Quick Drawer (including Personal Ledger!) */}
-            {!dockMinimized && (
-              <div className="grid grid-cols-6 gap-1">
-                <button
-                  onClick={() => setOpenModal('deeds')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <ScrollText className="w-4 h-4 text-emerald-300" />
-                  โฉนด
-                </button>
-                <button
-                  onClick={() => setOpenModal('bank')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <Landmark className="w-4 h-4 text-amber-300" />
-                  ธนาคาร
-                </button>
-                <button
-                  onClick={() => setOpenModal('ledger')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <ReceiptText className="w-4 h-4 text-teal-300" />
-                  บัญชี
-                </button>
-                <button
-                  onClick={() => setOpenModal('treasures')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <Sparkles className="w-4 h-4 text-yellow-300" />
-                  สมบัติ
-                </button>
-                <button
-                  onClick={() => setOpenModal('trade')}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <Handshake className="w-4 h-4 text-sky-300" />
-                  แลก
-                </button>
-                <button
-                  onClick={() => setShowReactions((v) => !v)}
-                  className="py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white flex flex-col items-center gap-0.5 text-[9.5px] font-semibold"
-                >
-                  <Smile className="w-4 h-4 text-pink-300" />
-                  แซว
-                </button>
+            {phase === 'action' && !isNegativeCashBlocked && (
+              <div className="w-full py-2.5 rounded-full bg-white/95 border-2 border-emerald-400 text-emerald-800 font-extrabold text-xs text-center shadow-lg">
+                {canRollAgain && !currentPlayer?.inJail
+                  ? '✨ ออกเบิ้ล! กำลังเตรียมทอยต่อ...'
+                  : '⏳ กำลังสลับตาอัตโนมัติ...'}
               </div>
             )}
           </div>
+
+          {/* 6 Glossy Arcade Action Badges */}
+          {!dockMinimized && (
+            <div className="pointer-events-auto grid grid-cols-6 gap-1.5 bg-white/85 backdrop-blur-md p-1.5 rounded-2xl border-2 border-white shadow-xl">
+              <button
+                onClick={() => setOpenModal('deeds')}
+                className="py-1.5 rounded-xl bg-emerald-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <ScrollText className="w-4 h-4" />
+                โฉนด
+              </button>
+              <button
+                onClick={() => setOpenModal('bank')}
+                className="py-1.5 rounded-xl bg-amber-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <Landmark className="w-4 h-4" />
+                ธนาคาร
+              </button>
+              <button
+                onClick={() => setOpenModal('ledger')}
+                className="py-1.5 rounded-xl bg-teal-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <ReceiptText className="w-4 h-4" />
+                บัญชี
+              </button>
+              <button
+                onClick={() => setOpenModal('treasures')}
+                className="py-1.5 rounded-xl bg-purple-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <Sparkles className="w-4 h-4" />
+                สมบัติ
+              </button>
+              <button
+                onClick={() => setOpenModal('trade')}
+                className="py-1.5 rounded-xl bg-sky-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <Handshake className="w-4 h-4" />
+                แลก
+              </button>
+              <button
+                onClick={() => setShowReactions((v) => !v)}
+                className="py-1.5 rounded-xl bg-pink-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
+              >
+                <Smile className="w-4 h-4" />
+                แซว
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
