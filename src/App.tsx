@@ -8,6 +8,8 @@ import { useGameStore } from './store/gameStore';
 
 export const App: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
+  const playMode = useGameStore((s) => s.playMode);
+  const myPlayerId = useGameStore((s) => s.myPlayerId);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
   const phase = useGameStore((s) => s.phase);
@@ -34,11 +36,17 @@ export const App: React.FC = () => {
     };
   }, [screen]);
 
-  // Smooth AI Opponent Turn Controller
+  // Smooth AI & Human Auto-Play Turn Controller
   useEffect(() => {
     if (screen !== 'playing') return;
     const player = players[currentPlayerIndex];
-    if (!player || !player.isAI || player.bankrupt) return;
+    if (!player || player.bankrupt) return;
+
+    const shouldAutoAct =
+      player.isAI ||
+      (Boolean(player.autoPlay) && (playMode === 'local' || player.id === myPlayerId));
+
+    if (!shouldAutoAct) return;
 
     const s = useGameStore.getState();
 
@@ -100,7 +108,7 @@ export const App: React.FC = () => {
         return () => clearTimeout(t);
       }
     }
-  }, [screen, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
+  }, [screen, playMode, myPlayerId, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
 
   if (screen === 'lobby') {
     return <Lobby />;

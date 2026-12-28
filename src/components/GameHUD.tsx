@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -27,6 +28,7 @@ import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
 import { FinanceModal } from './FinanceModal';
 import { LedgerModal } from './LedgerModal';
+import { PlayerProfileModal } from './PlayerProfileModal';
 import {
   BuildPromptModal,
   DeedsWalletModal,
@@ -76,9 +78,11 @@ export const GameHUD: React.FC = () => {
     toggleMute,
     leaveGame,
     skipDisconnectedTurn,
+    toggleMyAutoPlay,
   } = useGameStore();
 
   const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules' | 'ledger'>('none');
+  const [profilePlayerId, setProfilePlayerId] = useState<string | null>(null);
   const [showReactions, setShowReactions] = useState(false);
   const [topMinimized, setTopMinimized] = useState(false);
   const [dockMinimized, setDockMinimized] = useState(false);
@@ -86,9 +90,16 @@ export const GameHUD: React.FC = () => {
   const holdTimerRef = useRef<number | null>(null);
 
   const currentPlayer = players[currentPlayerIndex];
+  const myPlayer =
+    playMode === 'online'
+      ? players.find((p) => p.id === myPlayerId)
+      : currentPlayer && !currentPlayer.isAI
+        ? currentPlayer
+        : players.find((p) => !p.isAI);
   const isHumanTurn = Boolean(
     currentPlayer &&
       !currentPlayer.isAI &&
+      !currentPlayer.autoPlay &&
       (playMode === 'local' || currentPlayer.id === myPlayerId)
   );
   const isNegativeCashBlocked = Boolean(isHumanTurn && phase === 'action' && currentPlayer && currentPlayer.cash < 0);
@@ -165,8 +176,8 @@ export const GameHUD: React.FC = () => {
                   <button
                     key={p.id}
                     id={`cash-target-${p.id}`}
-                    onClick={() => triggerBoardCommand('focus_tile', p.position)}
-                    title={career ? `${career.emoji} ${career.name}: ${career.abilitySummary}` : `แตะเพื่อซูมดูตำแหน่งของ ${p.name}`}
+                    onClick={() => setProfilePlayerId(p.id)}
+                    title={career ? `แตะดูโปรไฟล์ & ${career.emoji} ${career.name}` : `แตะดูโปรไฟล์ ${p.name}`}
                     style={{ borderColor: active ? '#FACC15' : p.color }}
                     className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 border-[2.5px] shadow-md transition shrink-0 active:scale-95 ${
                       active ? 'ring-2 ring-amber-400 scale-[1.03]' : ''
@@ -181,6 +192,7 @@ export const GameHUD: React.FC = () => {
                         >
                           {p.name}
                         </span>
+                        {p.autoPlay && <span className="text-[9px]">🤖</span>}
                         {p.inJail && <span>🚔</span>}
                         {offline && <span className="text-[9px] text-rose-600">หลุด</span>}
                       </div>
@@ -211,6 +223,20 @@ export const GameHUD: React.FC = () => {
             <div className="hidden sm:flex items-center px-2.5 py-1 rounded-xl bg-slate-900/80 border-2 border-white/60 text-white text-[11px] font-black shadow">
               รอบ {roundNumber}
             </div>
+            {myPlayer && !myPlayer.isAI && (
+              <button
+                onClick={toggleMyAutoPlay}
+                title={myPlayer.autoPlay ? 'ปิดโหมดเล่นอัตโนมัติ' : 'เปิดโหมดเล่นอัตโนมัติ (AUTO)'}
+                className={`px-2 py-1.5 rounded-xl border-2 text-[10px] font-black flex items-center gap-1 shadow active:scale-95 transition ${
+                  myPlayer.autoPlay
+                    ? 'bg-indigo-600 border-amber-300 text-amber-200 animate-pulse'
+                    : 'bg-white/95 border-indigo-300 text-indigo-700'
+                }`}
+              >
+                <Bot className="w-3.5 h-3.5" />
+                <span>AUTO</span>
+              </button>
+            )}
             <button
               onClick={() => setTopMinimized((v) => !v)}
               title={topMinimized ? 'แสดงแถบผู้เล่น' : 'ย่อแถบด้านบน'}
@@ -558,6 +584,7 @@ export const GameHUD: React.FC = () => {
       <TreasuresModal open={openModal === 'treasures'} onClose={() => setOpenModal('none')} />
       <TradeModal open={openModal === 'trade'} onClose={() => setOpenModal('none')} />
       <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />
+      <PlayerProfileModal playerId={profilePlayerId} onClose={() => setProfilePlayerId(null)} />
     </>
   );
 };

@@ -46,6 +46,7 @@ export interface Player {
   token: TokenStyle;
   careerId?: string;
   isAI: boolean;
+  autoPlay?: boolean;
   connected?: boolean;
   position: number;
   lapsCompleted: number;

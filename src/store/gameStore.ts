@@ -122,6 +122,7 @@ export interface GameState {
   finishCareerSelection: () => void;
   leaveGame: () => void;
   skipDisconnectedTurn: () => void;
+  toggleMyAutoPlay: () => void;
 
   triggerDiceRoll: (power?: number) => void;
   onDiceSettled: (d1: number, d2: number) => void;
@@ -1227,6 +1228,29 @@ export const useGameStore = create<GameState>((set, get) => {
         canRollAgain: false,
         buildableTileId: null,
       });
+      broadcastSync();
+    },
+
+    toggleMyAutoPlay: () => {
+      const s = get();
+      const targetId =
+        s.playMode === 'online'
+          ? s.myPlayerId
+          : s.players[s.currentPlayerIndex]?.id;
+      if (!targetId) return;
+
+      const target = s.players.find((p) => p.id === targetId);
+      if (!target || target.isAI) return;
+      const nextVal = !target.autoPlay;
+
+      set((cur) => ({
+        players: cur.players.map((p) => (p.id === targetId ? { ...p, autoPlay: nextVal } : p)),
+      }));
+      pushLog(
+        '🤖',
+        nextVal ? `${target.name} เปิดโหมดเล่นอัตโนมัติ (AUTO)` : `${target.name} ปิดโหมดอัตโนมัติ กลับมาเล่นเอง`,
+        true
+      );
       broadcastSync();
     },
 
