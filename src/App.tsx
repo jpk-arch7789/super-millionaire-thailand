@@ -17,6 +17,7 @@ export const App: React.FC = () => {
   const pendingBuild = useGameStore((s) => s.pendingBuild);
   const activeCard = useGameStore((s) => s.activeCard);
   const cardDraw = useGameStore((s) => s.cardDraw);
+  const election = useGameStore((s) => s.election);
   const winner = useGameStore((s) => s.winner);
   const leaveGame = useGameStore((s) => s.leaveGame);
 
@@ -38,7 +39,7 @@ export const App: React.FC = () => {
 
   // Smooth AI & Human Auto-Play Turn Controller
   useEffect(() => {
-    if (screen !== 'playing') return;
+    if (screen !== 'playing' || election) return;
     const player = players[currentPlayerIndex];
     if (!player || player.bankrupt) return;
 
@@ -108,7 +109,7 @@ export const App: React.FC = () => {
         return () => clearTimeout(t);
       }
     }
-  }, [screen, playMode, myPlayerId, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
+  }, [screen, election, playMode, myPlayerId, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
 
   if (screen === 'lobby') {
     return <Lobby />;

@@ -2,12 +2,17 @@ import { create } from 'zustand';
 import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
 import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData';
 import { getCareerById } from '../data/careersData';
+import { ELECTION_PARTIES, getElectionParty } from '../data/electionData';
 import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
+  ActivePolicy,
   BankRuntimeState,
   CashTransferEvent,
   ColorGroup,
+  ElectionBallot,
+  ElectionOutcomeItem,
+  ElectionState,
   EventCard,
   FestivalEvent,
   GameRules,
@@ -80,6 +85,8 @@ export interface GameState {
   banksState: Record<string, BankRuntimeState>;
   stocksState: Record<string, StockRuntimeState>;
   marketHeadline: string | null;
+  election: ElectionState | null;
+  activePolicy: ActivePolicy | null;
 
   phase: 'idle' | 'rolling' | 'moving' | 'action';
   dice: [number, number];
@@ -145,6 +152,9 @@ export interface GameState {
   buyStock: (stockId: string, shares: number) => void;
   sellStock: (stockId: string, shares: number) => void;
   buyBusiness: (businessId: string) => void;
+  submitElectionBallot: (votes: Record<string, number>, bribePartyId: string | null) => void;
+  resolveElection: () => void;
+  closeElectionResult: () => void;
 
   payBail: () => void;
   useJailCard: () => void;
@@ -176,6 +186,7 @@ const DEFAULT_RULES: GameRules = {
   enableFestivals: true,
   enableBankLoan: true,
   allowBuildWithoutMonopoly: true,
+  enableElection: true,
 };
 
 function createInitialProperties(): Record<number, PropertyState> {
@@ -340,6 +351,8 @@ export const useGameStore = create<GameState>((set, get) => {
             banksState: s.banksState,
             stocksState: s.stocksState,
             marketHeadline: s.marketHeadline,
+            election: s.election,
+            activePolicy: s.activePolicy,
             phase: s.phase,
             dice: s.dice,
             doublesCount: s.doublesCount,
@@ -434,11 +447,12 @@ export const useGameStore = create<GameState>((set, get) => {
     const baseBonus = exactLanding ? 40000 : 20000;
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
     const pilotBonus = player.careerId === 'pilot' ? 3000 : 0;
+    const travelPolicyBonus = s.activePolicy?.partyId === 'travel' ? 10000 : 0;
 
-    // Bank Deposit Interest (only from non-collapsed banks! Banker gets +5% extra rate!)
+    // Bank Deposit Interest (only from non-collapsed banks! Banker +5%, Fintech Policy +10%!)
     let depositInterest = 0;
     const deposits = player.deposits || {};
-    const extraBankerRate = player.careerId === 'banker' ? 0.05 : 0;
+    const extraBankerRate = (player.careerId === 'banker' ? 0.05 : 0) + (s.activePolicy?.partyId === 'fintech' ? 0.1 : 0);
     for (const bank of BANKS) {
       const depAmt = deposits[bank.id] || 0;
       if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
@@ -456,7 +470,7 @@ export const useGameStore = create<GameState>((set, get) => {
       businessIncome = Math.round(businessIncome * 1.15);
     }
 
-    const totalGain = baseBonus + treasureBonus + pilotBonus + depositInterest + businessIncome;
+    const totalGain = baseBonus + treasureBonus + pilotBonus + travelPolicyBonus + depositInterest + businessIncome;
 
     let loanInterest = 0;
     let newLoanRounds = player.loanRoundsLeft;
@@ -601,6 +615,13 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (tile.type === 'tax') {
+      if (s.activePolicy?.partyId === 'tycoon') {
+        pushLog('💎', `${player.name} ได้รับการยกเว้นภาษีฟรีจากนโยบายกลุ่มเจ้าสัว!`, true);
+        set({ phase: 'action' });
+        broadcastSync();
+        scheduleAutoNextTurn(900);
+        return;
+      }
       const hasCrown = s.rules.enableTreasures && player.unlockedTreasures.includes('darkblue');
       const isSocialite = player.careerId === 'socialite';
       const rawTax = tile.taxAmount ?? 10000;
@@ -809,6 +830,7 @@ export const useGameStore = create<GameState>((set, get) => {
     socket.off('dice_rolled_remote');
     socket.off('reaction_received');
     socket.off('cash_transfer_received');
+    socket.off('election_ballot_received');
     socket.off('room_error');
     socket.off('connect_error');
     socket.off('reconnect_failed');
@@ -931,6 +953,20 @@ export const useGameStore = create<GameState>((set, get) => {
         set((cur) => ({ cashTransfers: cur.cashTransfers.filter((t) => t.id !== transfer.id) }));
       }, 1150);
     });
+
+    socket.on('election_ballot_received', (ballot: ElectionBallot) => {
+      const st = get();
+      if (!st.election || st.election.status !== 'voting') return;
+      const nextBallots = { ...st.election.ballots, [ballot.playerId]: ballot };
+      set({ election: { ...st.election, ballots: nextBallots } });
+      // Host resolves election as soon as all active online players have voted!
+      if (st.isHost) {
+        const activeHumans = st.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
+        if (activeHumans.every((p) => Boolean(nextBallots[p.id]))) {
+          get().resolveElection();
+        }
+      }
+    });
   };
 
   return {
@@ -954,7 +990,9 @@ export const useGameStore = create<GameState>((set, get) => {
     activeFestival: null,
     banksState: createInitialBanksState(),
     stocksState: createInitialStocksState(),
-    marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! กดปุ่ม "ธนาคาร" เพื่อฝากกินดอก เทรดหุ้น และทำธุรกิจ',
+    marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! กดปุ่ม "ลงทุน" เพื่อฝากกินดอก เทรดหุ้น และทำธุรกิจ',
+    election: null,
+    activePolicy: null,
 
     phase: 'idle',
     dice: [1, 1],
@@ -1039,6 +1077,8 @@ export const useGameStore = create<GameState>((set, get) => {
         banksState: createInitialBanksState(),
         stocksState: createInitialStocksState(),
         marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! ฝากเงิน เทรดหุ้น ทำธุรกิจได้เลย',
+        election: null,
+        activePolicy: null,
         phase: 'idle',
         dice: [1, 1],
         doublesCount: 0,
@@ -1585,8 +1625,30 @@ export const useGameStore = create<GameState>((set, get) => {
       let nextStocksState = s.stocksState;
       let nextHeadline = s.marketHeadline;
       let nextPlayers = s.players;
+      let nextPolicy = s.activePolicy;
+      let nextElection = s.election;
 
       if (wrappedRound) {
+        // Countdown active election policy
+        if (nextPolicy) {
+          if (nextPolicy.turnsRemaining <= 1) nextPolicy = null;
+          else nextPolicy = { ...nextPolicy, turnsRemaining: nextPolicy.turnsRemaining - 1 };
+        }
+
+        // Trigger Election Event on Round 3, 7, 11, 15... (every 4 rounds)!
+        if (
+          s.rules.enableElection &&
+          !nextElection &&
+          (nextRound === 3 || (nextRound > 3 && (nextRound - 3) % 4 === 0))
+        ) {
+          nextElection = {
+            status: 'voting',
+            startedAt: Date.now(),
+            ballots: {},
+          };
+          sound.playFanfare();
+          pushLog('🗳️', 'เปิดคูหาเลือกตั้งแล้ว! ทุกคนมี 10 โหวต (ระวังรับเงินฝั่งแพ้อาจโดนจับเข้าคุก!)', true);
+        }
         // 1. Update Live Stock Market Prices every round!
         const updatedStocks: Record<string, StockRuntimeState> = {};
         let biggestMover = { symbol: '', pct: 0 };
@@ -1670,6 +1732,8 @@ export const useGameStore = create<GameState>((set, get) => {
         banksState: nextBanksState,
         stocksState: nextStocksState,
         marketHeadline: nextHeadline,
+        activePolicy: nextPolicy,
+        election: nextElection,
         phase: 'idle',
         doublesCount: 0,
         canRollAgain: false,
@@ -2018,6 +2082,195 @@ export const useGameStore = create<GameState>((set, get) => {
       broadcastSync();
     },
 
+    submitElectionBallot: (votes, bribePartyId) => {
+      const s = get();
+      if (!s.election || s.election.status !== 'voting') return;
+
+      const voter =
+        s.playMode === 'online'
+          ? s.players.find((p) => p.id === s.myPlayerId)
+          : s.players.find((p) => !p.bankrupt && !p.isAI && !s.election!.ballots[p.id]);
+      if (!voter) return;
+
+      const ballot: ElectionBallot = {
+        playerId: voter.id,
+        votes,
+        bribePartyId,
+      };
+
+      const nextBallots = { ...s.election.ballots, [voter.id]: ballot };
+      set({ election: { ...s.election, ballots: nextBallots } });
+
+      if (s.playMode === 'online' && s.roomCode) {
+        const socket = getSocket();
+        if (socket.connected) {
+          socket.emit('submit_election_ballot', { roomCode: s.roomCode, ballot });
+        }
+        return;
+      }
+
+      // Local mode: once all human players have voted, auto-vote for AI & resolve!
+      const remainingHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && !nextBallots[p.id]);
+      if (remainingHumans.length === 0) {
+        get().resolveElection();
+      }
+    },
+
+    resolveElection: () => {
+      const s = get();
+      if (!s.election || s.election.status !== 'voting') return;
+      if (s.playMode === 'online' && !s.isHost) return;
+
+      // Fill random ballots for AI or players who timed out
+      const finalBallots: Record<string, ElectionBallot> = { ...s.election.ballots };
+      for (const p of s.players) {
+        if (p.bankrupt) continue;
+        if (!finalBallots[p.id]) {
+          const randParty = ELECTION_PARTIES[Math.floor(Math.random() * ELECTION_PARTIES.length)];
+          const takeBribe = Math.random() < 0.65 ? randParty.id : null;
+          finalBallots[p.id] = {
+            playerId: p.id,
+            votes: { [randParty.id]: 10 },
+            bribePartyId: takeBribe,
+          };
+        }
+      }
+
+      // Tally all player votes + 20 random NPC citizen votes for suspense!
+      const totals: Record<string, number> = { mookata: 0, travel: 0, fintech: 0, tycoon: 0 };
+      for (const b of Object.values(finalBallots)) {
+        for (const [pid, cnt] of Object.entries(b.votes)) {
+          if (pid in totals) totals[pid] += cnt;
+        }
+      }
+      for (let i = 0; i < 20; i++) {
+        const rp = ELECTION_PARTIES[Math.floor(Math.random() * ELECTION_PARTIES.length)];
+        totals[rp.id] += 1;
+      }
+
+      // Determine winner
+      let winnerId = ELECTION_PARTIES[0].id;
+      let bestScore = -1;
+      for (const p of ELECTION_PARTIES) {
+        if (totals[p.id] > bestScore) {
+          bestScore = totals[p.id];
+          winnerId = p.id;
+        }
+      }
+      const winnerParty = getElectionParty(winnerId)!;
+
+      // Process bribes, 50% arrest check for losing bribes, and clean citizen bonus!
+      const outcomes: ElectionOutcomeItem[] = [];
+      let addedPot = 0;
+      const updatedPlayers = s.players.map((p) => {
+        if (p.bankrupt) return p;
+        const b = finalBallots[p.id];
+        if (!b) return p;
+
+        if (b.bribePartyId) {
+          const bribeParty = getElectionParty(b.bribePartyId)!;
+          if (b.bribePartyId === winnerId) {
+            // Winner won! Safe & keep the bribe money!
+            recordTransaction(p.id, bribeParty.bribeAmount, bribeParty.emoji, `รับเงินเลือกตั้ง (${bribeParty.shortName} ชนะ! รอดตัว)`, 'เลือกตั้ง');
+            emitCashTransfer('bank', p.id, bribeParty.bribeAmount, 'เงินเลือกตั้ง');
+            outcomes.push({
+              playerId: p.id,
+              playerName: p.name,
+              bribePartyId: b.bribePartyId,
+              status: 'safe_winner',
+              message: `รับ +${formatBaht(bribeParty.bribeAmount)} จาก ${bribeParty.shortName} (ชนะเลือกตั้ง! รอด 100%)`,
+            });
+            return { ...p, cash: p.cash + bribeParty.bribeAmount };
+          } else {
+            // Losing party! 50% random chance of getting caught & jailed!
+            const caught = Math.random() < 0.5;
+            if (caught) {
+              const fine = 5000;
+              addedPot += fine;
+              recordTransaction(p.id, -fine, '🚔', `โดนจับรับเงินฝั่งแพ้ (${bribeParty.shortName})! เข้าคุก + ปรับ`, 'กองกลาง');
+              emitCashTransfer(p.id, 'pot', fine, 'ค่าปรับเลือกตั้ง');
+              outcomes.push({
+                playerId: p.id,
+                playerName: p.name,
+                bribePartyId: b.bribePartyId,
+                status: 'jailed_loser',
+                message: `🚨 โดนรวบเข้าคุก! รับเงินจาก ${bribeParty.shortName} (ฝั่งแพ้) โดนยึด + ปรับ 5,000฿!`,
+              });
+              return { ...p, cash: p.cash - fine, position: 10, inJail: true, jailTurns: 0 };
+            } else {
+              recordTransaction(p.id, bribeParty.bribeAmount, '😎', `รับเงินจาก ${bribeParty.shortName} (ฝั่งแพ้ แต่รอดหวุดหวิด!)`, 'เลือกตั้ง');
+              emitCashTransfer('bank', p.id, bribeParty.bribeAmount, 'เงินเลือกตั้ง');
+              outcomes.push({
+                playerId: p.id,
+                playerName: p.name,
+                bribePartyId: b.bribePartyId,
+                status: 'escaped_loser',
+                message: `😎 ดวงดีรอดหวุดหวิด! รับ +${formatBaht(bribeParty.bribeAmount)} จาก ${bribeParty.shortName} ไม่โดนจับ`,
+              });
+              return { ...p, cash: p.cash + bribeParty.bribeAmount };
+            }
+          }
+        } else {
+          // Clean voter! Check if they gave highest votes to winner
+          const votesForWinner = b.votes[winnerId] || 0;
+          if (votesForWinner >= 5) {
+            recordTransaction(p.id, 5000, '😇', 'โบนัสพลเมืองดี (ไม่รับเงิน + โหวตถูกฝั่งชนะ)', 'เลือกตั้ง');
+            emitCashTransfer('bank', p.id, 5000, 'พลเมืองดี');
+            outcomes.push({
+              playerId: p.id,
+              playerName: p.name,
+              bribePartyId: null,
+              status: 'clean_bonus',
+              message: `😇 สายใสสะอาด + โหวตถูกฝั่งชนะ! รับโบนัสพลเมืองดี +5,000฿`,
+            });
+            return { ...p, cash: p.cash + 5000 };
+          }
+          outcomes.push({
+            playerId: p.id,
+            playerName: p.name,
+            bribePartyId: null,
+            status: 'clean',
+            message: `😇 สายใสสะอาด ไม่รับเงิน ปลอดภัย 100%`,
+          });
+          return p;
+        }
+      });
+
+      const newPolicy: ActivePolicy = {
+        partyId: winnerParty.id,
+        name: `${winnerParty.shortName}: ${winnerParty.policyTitle}`,
+        emoji: winnerParty.emoji,
+        description: winnerParty.policyDescription,
+        turnsRemaining: 2,
+      };
+
+      sound.playFanfare();
+      set({
+        players: updatedPlayers,
+        freeParkingPot: s.freeParkingPot + addedPot,
+        activePolicy: newPolicy,
+        election: {
+          status: 'result',
+          startedAt: s.election.startedAt,
+          ballots: finalBallots,
+          winnerPartyId: winnerId,
+          totals,
+          outcomes,
+        },
+      });
+      pushLog('🗳️', `ผลเลือกตั้ง: ${winnerParty.emoji} ${winnerParty.name} ชนะ! (${winnerParty.policyDescription})`, true);
+      broadcastSync();
+    },
+
+    closeElectionResult: () => {
+      const s = get();
+      if (!s.election || s.election.status !== 'result') return;
+      set({ election: null });
+      if (s.playMode === 'online' && s.isHost) {
+        broadcastSync();
+      }
+    },
+
     payBail: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
@@ -2241,6 +2494,9 @@ export const useGameStore = create<GameState>((set, get) => {
       if (s.activeFestival?.buildDiscount) {
         cost = Math.round(cost * (1 - s.activeFestival.buildDiscount));
       }
+      if (s.activePolicy?.partyId === 'tycoon') {
+        cost = Math.round(cost * 0.7);
+      }
       if (player?.careerId === 'engineer') cost = Math.round(cost * 0.7);
       else if (player?.careerId === 'architect') cost = Math.round(cost * 0.8);
       return cost;
@@ -2301,6 +2557,10 @@ export const useGameStore = create<GameState>((set, get) => {
         const matchTile = s.activeFestival.targetTileIds?.includes(tile.id);
         const matchGroup = tile.colorGroup && s.activeFestival.targetGroups?.includes(tile.colorGroup);
         if (matchTile || matchGroup) rent = Math.round(rent * s.activeFestival.rentMultiplier);
+      }
+
+      if (s.activePolicy?.partyId === 'mookata') {
+        rent = Math.round(rent * 0.8);
       }
 
       return rent;

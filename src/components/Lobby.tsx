@@ -376,6 +376,15 @@ export const Lobby: React.FC = () => {
                     />
                     <span>สร้างบ้าน/โรงแรมได้เลย (ไม่ต้องรอครบสี)</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={rules.enableElection}
+                      onChange={(e) => setRules({ enableElection: e.target.checked })}
+                      className="accent-rose-500 w-4 h-4"
+                    />
+                    <span>🗳️ อีเวนต์เลือกตั้ง (10 โหวต + แจกเงิน + สุ่มจับเข้าคุก)</span>
+                  </label>
                 </div>
               </div>
             )}

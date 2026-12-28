@@ -159,6 +159,37 @@ export interface StockRuntimeState {
   history: number[];
 }
 
+export interface ElectionBallot {
+  playerId: string;
+  votes: Record<string, number>; // partyId -> 0..10 (sum = 10)
+  bribePartyId: string | null;
+}
+
+export interface ElectionOutcomeItem {
+  playerId: string;
+  playerName: string;
+  bribePartyId: string | null;
+  status: 'safe_winner' | 'escaped_loser' | 'jailed_loser' | 'clean_bonus' | 'clean';
+  message: string;
+}
+
+export interface ElectionState {
+  status: 'voting' | 'result';
+  startedAt: number;
+  ballots: Record<string, ElectionBallot>; // playerId -> ballot
+  winnerPartyId?: string;
+  totals?: Record<string, number>;
+  outcomes?: ElectionOutcomeItem[];
+}
+
+export interface ActivePolicy {
+  partyId: 'mookata' | 'travel' | 'fintech' | 'tycoon';
+  name: string;
+  emoji: string;
+  description: string;
+  turnsRemaining: number;
+}
+
 export interface GameRules {
   startingCash: number;
   freeParkingJackpot: boolean;
@@ -166,4 +197,5 @@ export interface GameRules {
   enableFestivals: boolean;
   enableBankLoan: boolean;
   allowBuildWithoutMonopoly: boolean;
+  enableElection: boolean;
 }

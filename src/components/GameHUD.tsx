@@ -26,6 +26,7 @@ import { getCareerById } from '../data/careersData';
 import { useGameStore } from '../store/gameStore';
 import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
+import { ElectionModal } from './ElectionModal';
 import { FinanceModal } from './FinanceModal';
 import { LedgerModal } from './LedgerModal';
 import { PlayerProfileModal } from './PlayerProfileModal';
@@ -56,6 +57,7 @@ export const GameHUD: React.FC = () => {
     phase,
     dice,
     activeFestival,
+    activePolicy,
     canRollAgain,
     pendingTrade,
     reactions,
@@ -268,8 +270,8 @@ export const GameHUD: React.FC = () => {
           </div>
         </div>
 
-        {/* Slim Room / Festival Pills */}
-        {!topMinimized && (roomCode || activeFestival) && (
+        {/* Slim Room / Festival / Policy Pills */}
+        {!topMinimized && (roomCode || activeFestival || activePolicy) && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <div className="sm:hidden px-2 py-0.5 rounded-full bg-slate-900/80 border border-white/40 text-white text-[10px] font-black shrink-0">
               รอบ {roundNumber}
@@ -277,6 +279,11 @@ export const GameHUD: React.FC = () => {
             {roomCode && (
               <div className="px-2.5 py-0.5 rounded-full bg-indigo-600/95 border border-white text-white text-[10px] font-extrabold shadow shrink-0">
                 ห้อง #{roomCode}
+              </div>
+            )}
+            {activePolicy && (
+              <div className="px-2.5 py-0.5 rounded-full bg-slate-900/90 border border-amber-300 text-amber-200 text-[10px] font-extrabold shadow shrink-0">
+                🗳️ {activePolicy.emoji} {activePolicy.description}
               </div>
             )}
             {activeFestival && (
@@ -585,6 +592,7 @@ export const GameHUD: React.FC = () => {
       <TradeModal open={openModal === 'trade'} onClose={() => setOpenModal('none')} />
       <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />
       <PlayerProfileModal playerId={profilePlayerId} onClose={() => setProfilePlayerId(null)} />
+      <ElectionModal />
     </>
   );
 };

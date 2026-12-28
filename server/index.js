@@ -189,6 +189,10 @@ io.on('connection', (socket) => {
     socket.to(roomCode).emit('cash_transfer_received', transfer);
   });
 
+  socket.on('submit_election_ballot', ({ roomCode, ballot }) => {
+    io.to(roomCode).emit('election_ballot_received', ballot);
+  });
+
   socket.on('disconnect', () => {
     const sess = socketSessions.get(socket.id);
     socketSessions.delete(socket.id);

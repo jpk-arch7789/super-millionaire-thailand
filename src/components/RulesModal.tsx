@@ -92,6 +92,16 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
               </div>
 
               <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-rose-900">🗳️ อีเวนต์เลือกตั้ง (รอบ 3 และทุก 4 รอบ)</div>
+                <p className="text-slate-700">
+                  ทุกคนมี <b>10 โหวต</b> เลือกเทคะแนนให้ 4 กลุ่มสมมติ พร้อมเลือกว่าจะ <b>รับเงินซื้อเสียง</b> หรือไม่!
+                  <br />• <b>รับเงินฝั่งชนะ:</b> รอด 100% เก็บเงินฟรี + ได้นโยบายพิเศษ!
+                  <br />• <b>รับเงินฝั่งแพ้:</b> สุ่มจับ 50% โดนรวบเข้าคุก + ปรับ 5,000฿!
+                  <br />• <b>ไม่รับเงิน (สายสะอาด):</b> ปลอดภัย 100% + โหวตถูกฝั่งชนะรับ +5,000฿!
+                </p>
+              </div>
+
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">
                 <div className="font-extrabold text-rose-900">🏮 เซียมซี &amp; 🎁 หีบสมบัติ 3 ใบ</div>
                 <p className="text-slate-700">
                   • ตกช่อง <b>เสี่ยงดวง</b> → กดเขย่ากระบอกเซียมซีลุ้นใบคำทำนาย
