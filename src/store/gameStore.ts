@@ -4,6 +4,7 @@ import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData
 import { getCareerById } from '../data/careersData';
 import { ELECTION_PARTIES, getElectionParty } from '../data/electionData';
 import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
+import { calcHandPoints, createShuffled52Deck, PlayingCard, Rank } from '../data/kangDeck';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
   ActivePolicy,
@@ -16,6 +17,7 @@ import {
   EventCard,
   FestivalEvent,
   GameRules,
+  KangGameState,
   Player,
   PropertyState,
   ReactionBubble,
@@ -87,6 +89,8 @@ export interface GameState {
   marketHeadline: string | null;
   election: ElectionState | null;
   activePolicy: ActivePolicy | null;
+  kangGame: KangGameState | null;
+  lastKangRound: number;
 
   phase: 'idle' | 'rolling' | 'moving' | 'action';
   dice: [number, number];
@@ -156,6 +160,12 @@ export interface GameState {
   submitElectionBallot: (votes: Record<string, number>, bribePartyId: string | null) => void;
   resolveElection: () => void;
   closeElectionResult: () => void;
+  startKangMinigame: (triggerPlayerId: string) => void;
+  kangDrawCard: () => void;
+  kangFollowDiscard: () => void;
+  kangDiscardRank: (rank: Rank) => void;
+  kangCallKang: () => void;
+  closeKangMinigame: () => void;
 
   payBail: () => void;
   useJailCard: () => void;
@@ -190,6 +200,7 @@ const DEFAULT_RULES: GameRules = {
   enableBankLoan: true,
   allowBuildWithoutMonopoly: true,
   enableElection: true,
+  enableKangMinigame: true,
 };
 
 function createInitialProperties(): Record<number, PropertyState> {
@@ -356,6 +367,8 @@ export const useGameStore = create<GameState>((set, get) => {
             marketHeadline: s.marketHeadline,
             election: s.election,
             activePolicy: s.activePolicy,
+            kangGame: s.kangGame,
+            lastKangRound: s.lastKangRound,
             phase: s.phase,
             dice: s.dice,
             doublesCount: s.doublesCount,
@@ -382,7 +395,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const s = get();
       if (s.screen !== 'playing' || s.phase !== 'action') return;
       if (!isLocalOrMyTurn()) return;
-      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw) return;
+      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame) return;
 
       const cur = s.players[s.currentPlayerIndex];
       if (!cur) return;
@@ -574,8 +587,20 @@ export const useGameStore = create<GameState>((set, get) => {
       pushLog(s.activeFestival.emoji, `${player.name} รับโบนัสเทศกาลที่ ${tile.name} +${formatBaht(bonus)}!`, true);
     }
 
+    const maybeTriggerCornerKang = (pid: string): boolean => {
+      const cur = get();
+      if (!cur.rules.enableKangMinigame || cur.kangGame) return false;
+      const alive = cur.players.filter((p) => !p.bankrupt);
+      if (alive.length < 2) return false;
+      // Cooldown: at most once every 2 rounds so corners stay fun without stalling the board
+      if (cur.roundNumber - cur.lastKangRound < 2 && cur.lastKangRound > 0) return false;
+      cur.startKangMinigame(pid);
+      return true;
+    };
+
     if (tile.type === 'start' || tile.type === 'jail') {
       set({ phase: 'action' });
+      if (maybeTriggerCornerKang(playerId)) return;
       broadcastSync();
       scheduleAutoNextTurn(800);
       return;
@@ -598,6 +623,7 @@ export const useGameStore = create<GameState>((set, get) => {
         pushLog('🅿️', `${player.name} แวะพักผ่อนที่ลานจอดรถฟรี`);
         set({ phase: 'action' });
       }
+      if (maybeTriggerCornerKang(playerId)) return;
       broadcastSync();
       scheduleAutoNextTurn(1000);
       return;
@@ -614,6 +640,7 @@ export const useGameStore = create<GameState>((set, get) => {
         phase: 'action',
       }));
       pushLog('🚨', `${player.name} โดนส่งเข้าคุกทันที!`, true);
+      if (maybeTriggerCornerKang(playerId)) return;
       broadcastSync();
       scheduleAutoNextTurn(1100);
       return;
@@ -998,6 +1025,8 @@ export const useGameStore = create<GameState>((set, get) => {
     marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! กดปุ่ม "ลงทุน" เพื่อฝากกินดอก เทรดหุ้น และทำธุรกิจ',
     election: null,
     activePolicy: null,
+    kangGame: null,
+    lastKangRound: 0,
 
     phase: 'idle',
     dice: [1, 1],
@@ -1085,6 +1114,8 @@ export const useGameStore = create<GameState>((set, get) => {
         marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! ฝากเงิน เทรดหุ้น ทำธุรกิจได้เลย',
         election: null,
         activePolicy: null,
+        kangGame: null,
+        lastKangRound: 0,
         phase: 'idle',
         dice: [1, 1],
         doublesCount: 0,
@@ -2286,6 +2317,213 @@ export const useGameStore = create<GameState>((set, get) => {
       if (s.playMode === 'online' && s.isHost) {
         broadcastSync();
       }
+    },
+
+    startKangMinigame: (triggerPlayerId) => {
+      const s = get();
+      const alive = s.players.filter((p) => !p.bankrupt);
+      if (alive.length < 2) return;
+
+      const deck = createShuffled52Deck();
+      const hands: Record<string, PlayingCard[]> = {};
+      for (const p of alive) {
+        hands[p.id] = deck.splice(0, 5);
+      }
+      const starterCard = deck.pop()!;
+      const playerIds = alive.map((p) => p.id);
+      const startIdx = Math.max(0, playerIds.indexOf(triggerPlayerId));
+      const starterName = alive[startIdx]?.name || '';
+
+      sound.playFanfare();
+      set({
+        lastKangRound: s.roundNumber,
+        kangGame: {
+          status: 'playing',
+          playerIds,
+          currentTurnIdx: startIdx,
+          turnPhase: 'choose',
+          deck,
+          discardPile: [starterCard],
+          hands,
+          lastActionText: `🃏 เปิดวงไพ่แคง 1 สำรับ (52 ใบ)! ตาแรกของ ${starterName}`,
+          callerId: null,
+          winnerId: null,
+          kangBusted: false,
+          payoutSummary: [],
+        },
+      });
+      pushLog('🃏', `ตกมุมกระดาน! บังคับเปิดวงไพ่แคง 52 ใบ ชิงเงินเพื่อนคนละ 10,000฿!`, true);
+      broadcastSync();
+    },
+
+    kangDrawCard: () => {
+      const s = get();
+      const kg = s.kangGame;
+      if (!kg || kg.status !== 'playing' || kg.turnPhase !== 'choose') return;
+      const curPid = kg.playerIds[kg.currentTurnIdx];
+      if (s.playMode === 'online' && curPid !== s.myPlayerId) return;
+
+      const nextDeck = [...kg.deck];
+      if (nextDeck.length === 0) {
+        get().kangCallKang();
+        return;
+      }
+      const drawn = nextDeck.pop()!;
+      const nextHand = [...(kg.hands[curPid] || []), drawn];
+      const curName = s.players.find((p) => p.id === curPid)?.name || '';
+
+      sound.playCardFlip();
+      set({
+        kangGame: {
+          ...kg,
+          deck: nextDeck,
+          hands: { ...kg.hands, [curPid]: nextHand },
+          turnPhase: 'discard',
+          lastActionText: `${curName} จั่วไพ่ 1 ใบ (เลือกไพ่ทิ้งเลย)`,
+        },
+      });
+      broadcastSync();
+    },
+
+    kangFollowDiscard: () => {
+      const s = get();
+      const kg = s.kangGame;
+      if (!kg || kg.status !== 'playing' || kg.turnPhase !== 'choose') return;
+      const curPid = kg.playerIds[kg.currentTurnIdx];
+      if (s.playMode === 'online' && curPid !== s.myPlayerId) return;
+
+      const topCard = kg.discardPile[kg.discardPile.length - 1];
+      if (!topCard) return;
+      const hand = kg.hands[curPid] || [];
+      const matching = hand.filter((c) => c.rank === topCard.rank);
+      if (matching.length === 0) return;
+
+      const remaining = hand.filter((c) => c.rank !== topCard.rank);
+      const curName = s.players.find((p) => p.id === curPid)?.name || '';
+      const nextIdx = (kg.currentTurnIdx + 1) % kg.playerIds.length;
+
+      sound.playCardFlip();
+      set({
+        kangGame: {
+          ...kg,
+          hands: { ...kg.hands, [curPid]: remaining },
+          discardPile: [...kg.discardPile, ...matching],
+          currentTurnIdx: nextIdx,
+          turnPhase: 'choose',
+          lastActionText: `⚡ ${curName} กด "ตาม!" ทิ้ง ${topCard.rank} จำนวน ${matching.length} ใบ!`,
+        },
+      });
+      if (remaining.length === 0) {
+        get().kangCallKang();
+        return;
+      }
+      broadcastSync();
+    },
+
+    kangDiscardRank: (rank) => {
+      const s = get();
+      const kg = s.kangGame;
+      if (!kg || kg.status !== 'playing' || kg.turnPhase !== 'discard') return;
+      const curPid = kg.playerIds[kg.currentTurnIdx];
+      if (s.playMode === 'online' && curPid !== s.myPlayerId) return;
+
+      const hand = kg.hands[curPid] || [];
+      const dropped = hand.filter((c) => c.rank === rank);
+      if (dropped.length === 0) return;
+
+      const remaining = hand.filter((c) => c.rank !== rank);
+      const curName = s.players.find((p) => p.id === curPid)?.name || '';
+      const nextIdx = (kg.currentTurnIdx + 1) % kg.playerIds.length;
+
+      sound.playCardFlip();
+      set({
+        kangGame: {
+          ...kg,
+          hands: { ...kg.hands, [curPid]: remaining },
+          discardPile: [...kg.discardPile, ...dropped],
+          currentTurnIdx: nextIdx,
+          turnPhase: 'choose',
+          lastActionText: `${curName} ทิ้ง ${rank} (${dropped.length} ใบ)`,
+        },
+      });
+
+      if (remaining.length === 0 || kg.deck.length === 0) {
+        get().kangCallKang();
+        return;
+      }
+      broadcastSync();
+    },
+
+    kangCallKang: () => {
+      const s = get();
+      const kg = s.kangGame;
+      if (!kg || kg.status !== 'playing') return;
+      const callerId = kg.playerIds[kg.currentTurnIdx];
+
+      // Calculate everyone's hand points
+      const scores = kg.playerIds.map((pid) => ({
+        pid,
+        pts: calcHandPoints(kg.hands[pid] || []),
+      }));
+      scores.sort((a, b) => a.pts - b.pts);
+
+      const minPts = scores[0].pts;
+      const callerScore = scores.find((x) => x.pid === callerId)?.pts ?? 999;
+      // Caller wins if strictly lowest OR tied for 0 (emptied hand); if someone else has <= caller's pts -> Kang Bust!
+      const otherLowerOrEqual = scores.find((x) => x.pid !== callerId && x.pts <= callerScore);
+      const kangBusted = Boolean(callerScore > 0 && otherLowerOrEqual);
+      const winnerId = kangBusted ? scores[0].pid : callerId;
+      const winner = s.players.find((p) => p.id === winnerId);
+
+      const payoutSummary: string[] = [];
+      let totalWon = 0;
+      const deltas: Record<string, number> = {};
+
+      for (const pid of kg.playerIds) {
+        if (pid === winnerId) continue;
+        const pName = s.players.find((p) => p.id === pid)?.name || '';
+        const pay = kangBusted && pid === callerId ? 20000 : 10000;
+        deltas[pid] = -pay;
+        totalWon += pay;
+        recordTransaction(pid, -pay, '🃏', kangBusted && pid === callerId ? 'ไพ่แคงแตก! จ่าย 2 เท่า' : 'แพ้ไพ่แคง', winner?.name);
+        emitCashTransfer(pid, winnerId, pay, 'ไพ่แคง');
+        payoutSummary.push(
+          kangBusted && pid === callerId
+            ? `💥 ${pName} แคงแตก! จ่ายให้ ${winner?.name} -20,000฿`
+            : `💸 ${pName} จ่ายให้ ${winner?.name} -10,000฿`
+        );
+      }
+
+      deltas[winnerId] = totalWon;
+      recordTransaction(winnerId, totalWon, '🃏', `ชนะวงไพ่แคง (${minPts} แต้ม)!`, 'เพื่อนทุกคน');
+      payoutSummary.unshift(`🏆 ${winner?.name} ชนะไพ่แคง (${minPts} แต้ม) รับรวม +${formatBaht(totalWon)}!`);
+
+      sound.playFanfare();
+      set((cur) => ({
+        players: cur.players.map((p) => (deltas[p.id] ? { ...p, cash: p.cash + deltas[p.id] } : p)),
+        kangGame: {
+          ...kg,
+          status: 'showdown',
+          callerId,
+          winnerId,
+          kangBusted,
+          payoutSummary,
+          lastActionText: kangBusted
+            ? `💥 แคงแตก! ${winner?.name} แต้มน้อยกว่า (${minPts} แต้ม) คว้าชัย!`
+            : `🔥 ${winner?.name} แคงชนะด้วย ${minPts} แต้ม!`,
+        },
+      }));
+      spawnCashPopup(winner?.name || '', totalWon, 'ชนะไพ่แคง!');
+      pushLog('🃏', `${winner?.name} ชนะวงไพ่แคง (${minPts} แต้ม) รับเงิน +${formatBaht(totalWon)}!`, true);
+      broadcastSync();
+    },
+
+    closeKangMinigame: () => {
+      const s = get();
+      if (!s.kangGame || s.kangGame.status !== 'showdown') return;
+      set({ kangGame: null });
+      broadcastSync();
+      scheduleAutoNextTurn(750);
     },
 
     payBail: () => {

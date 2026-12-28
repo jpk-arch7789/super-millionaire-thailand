@@ -91,6 +91,15 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
                 </p>
               </div>
 
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-emerald-900">🃏 มินิเกมไพ่แคง 1 สำรับ (52 ใบ) เมื่อตก 4 มุม!</div>
+                <p className="text-slate-700">
+                  เดินตกมุมกระดาน บังคับเปิดวงไพ่แคงทุกคน (แจกคนละ 5 ใบ, <code>A=1</code>, <code>J/Q/K=10</code>):
+                  <br />• <b>จั่วแล้วทิ้ง</b> (ทิ้งเลขซ้ำหลายใบพร้อมกันได้) หรือกด <b>ตาม!</b> ถ้ามีเลขเดียวกับกองทิ้ง
+                  <br />• มั่นใจว่าแต้มน้อยสุดกด <b>🔥 แคง!</b> — ชนะเก็บเงินเพื่อน <b>คนละ 10,000฿!</b> (ถ้าแคงแตกโดนจ่าย 2 เท่า = 20,000฿!)
+                </p>
+              </div>
+
               <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">
                 <div className="font-extrabold text-rose-900">🗳️ อีเวนต์เลือกตั้ง (รอบ 3 และทุก 4 รอบ)</div>
                 <p className="text-slate-700">

@@ -386,6 +386,15 @@ export const Lobby: React.FC = () => {
                     />
                     <span>🗳️ อีเวนต์เลือกตั้ง (10 โหวต + แจกเงิน + สุ่มจับเข้าคุก)</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={rules.enableKangMinigame}
+                      onChange={(e) => setRules({ enableKangMinigame: e.target.checked })}
+                      className="accent-emerald-500 w-4 h-4"
+                    />
+                    <span>🃏 มินิเกมไพ่แคง 52 ใบเมื่อตก 4 มุม (ชนะรับคนละ 10K!)</span>
+                  </label>
                 </div>
               </div>
             )}

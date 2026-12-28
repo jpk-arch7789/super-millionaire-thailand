@@ -29,6 +29,7 @@ import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
 import { ElectionModal } from './ElectionModal';
 import { FinanceModal } from './FinanceModal';
+import { KangModal } from './KangModal';
 import { LedgerModal } from './LedgerModal';
 import { PlayerProfileModal } from './PlayerProfileModal';
 import {
@@ -594,6 +595,7 @@ export const GameHUD: React.FC = () => {
       <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />
       <PlayerProfileModal playerId={profilePlayerId} onClose={() => setProfilePlayerId(null)} />
       <ElectionModal />
+      <KangModal />
       <BankruptcyModal
         openCrisis={openModal === 'crisis'}
         onCloseCrisis={() => setOpenModal('none')}

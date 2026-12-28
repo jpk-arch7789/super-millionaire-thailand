@@ -1,3 +1,5 @@
+import { PlayingCard } from '../data/kangDeck';
+
 export type TileType =
   | 'start'
   | 'property'
@@ -191,6 +193,21 @@ export interface ActivePolicy {
   turnsRemaining: number;
 }
 
+export interface KangGameState {
+  status: 'playing' | 'showdown';
+  playerIds: string[];
+  currentTurnIdx: number;
+  turnPhase: 'choose' | 'discard';
+  deck: PlayingCard[];
+  discardPile: PlayingCard[];
+  hands: Record<string, PlayingCard[]>;
+  lastActionText: string;
+  callerId: string | null;
+  winnerId: string | null;
+  kangBusted: boolean;
+  payoutSummary: string[];
+}
+
 export interface GameRules {
   startingCash: number;
   freeParkingJackpot: boolean;
@@ -199,4 +216,5 @@ export interface GameRules {
   enableBankLoan: boolean;
   allowBuildWithoutMonopoly: boolean;
   enableElection: boolean;
+  enableKangMinigame: boolean;
 }
