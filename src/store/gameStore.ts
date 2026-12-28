@@ -100,6 +100,7 @@ export interface GameState {
 
   // 2D Board View Controls
   boardCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
+  autoFollow: boolean;
   muted: boolean;
 
   // Actions
@@ -140,6 +141,7 @@ export interface GameState {
 
   setSelectedTileId: (tileId: number | null) => void;
   triggerBoardCommand: (type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile', tileId?: number) => void;
+  toggleAutoFollow: () => void;
   toggleMute: () => void;
 
   // Helpers
@@ -829,6 +831,7 @@ export const useGameStore = create<GameState>((set, get) => {
     turnBanner: null,
 
     boardCommand: { type: 'reset', seq: 0 },
+    autoFollow: true,
     muted: false,
 
     setRules: (partial) => set((s) => ({ rules: { ...s.rules, ...partial } })),
@@ -1743,6 +1746,7 @@ export const useGameStore = create<GameState>((set, get) => {
     setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
     triggerBoardCommand: (type, tileId) =>
       set((s) => ({ boardCommand: { type, tileId, seq: s.boardCommand.seq + 1 } })),
+    toggleAutoFollow: () => set((s) => ({ autoFollow: !s.autoFollow })),
     toggleMute: () => {
       const next = !get().muted;
       sound.muted = next;

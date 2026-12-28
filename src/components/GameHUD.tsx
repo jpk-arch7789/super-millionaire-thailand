@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   ChevronDown,
   ChevronUp,
   Dices,
@@ -67,6 +68,8 @@ export const GameHUD: React.FC = () => {
     respondTrade,
     sendReaction,
     triggerBoardCommand,
+    autoFollow,
+    toggleAutoFollow,
     toggleMute,
     leaveGame,
     skipDisconnectedTurn,
@@ -277,6 +280,15 @@ export const GameHUD: React.FC = () => {
           className="w-8 h-8 rounded-xl bg-white/10 active:scale-90 text-white flex items-center justify-center"
         >
           <Maximize2 className="w-3.5 h-3.5 text-emerald-300" />
+        </button>
+        <button
+          onClick={toggleAutoFollow}
+          title={autoFollow ? 'กำลังตามคนเดิน (กดเพื่อปิด)' : 'เปิดโหมดตามคนเดินอัตโนมัติ'}
+          className={`w-8 h-8 rounded-xl active:scale-90 flex items-center justify-center transition ${
+            autoFollow ? 'bg-amber-400 text-slate-950 shadow' : 'bg-white/10 text-slate-300'
+          }`}
+        >
+          <Camera className="w-3.5 h-3.5" />
         </button>
       </div>
 

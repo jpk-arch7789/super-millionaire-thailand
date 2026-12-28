@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
 import { TokenStyle } from '../types/game';
 import { Dice2D } from './Dice2D';
 
-const BOARD_PX = 760;
-const CELL_PX = BOARD_PX / 11;
+const BOARD_PX = 820;
 
 const TOKEN_EMOJI: Record<TokenStyle, string> = {
   tuktuk: '🛺',
@@ -32,31 +31,56 @@ export const Board2D: React.FC = () => {
   const properties = useGameStore((s) => s.properties);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
+  const phase = useGameStore((s) => s.phase);
   const freeParkingPot = useGameStore((s) => s.freeParkingPot);
   const activeFestival = useGameStore((s) => s.activeFestival);
   const boardCommand = useGameStore((s) => s.boardCommand);
+  const autoFollow = useGameStore((s) => s.autoFollow);
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.5 });
+  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.48 });
   const [smooth, setSmooth] = useState(true);
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const isUserDraggingRef = useRef(false);
   const lastPinchDistRef = useRef<number | null>(null);
   const lastDragPosRef = useRef<{ x: number; y: number } | null>(null);
 
-  const computeFitTransform = () => {
+  const computeFitTransform = useCallback(() => {
     const el = containerRef.current;
-    if (!el) return { x: 0, y: 0, scale: 0.5 };
+    if (!el) return { x: 0, y: 0, scale: 0.48 };
     const rect = el.getBoundingClientRect();
-    const padX = 18;
-    const padY = 140; // leave comfortable space for top & bottom HUD
+    const padX = 16;
+    const padY = 165; // comfortable clearance for top bar & bottom dock
     const availW = Math.max(240, rect.width - padX);
     const availH = Math.max(240, rect.height - padY);
-    const scale = Math.min(availW / BOARD_PX, availH / BOARD_PX, 1.05);
-    return { x: 0, y: -6, scale };
-  };
+    const scale = Math.min(availW / BOARD_PX, availH / BOARD_PX, 1.0);
+    return { x: 0, y: -8, scale };
+  }, []);
 
+  const focusOnTile = useCallback((tileId: number, zoomScale?: number) => {
+    const el = containerRef.current;
+    const rect = el?.getBoundingClientRect();
+    const isSmallPhone = (rect?.width ?? 400) < 460;
+    const targetScale = zoomScale ?? (isSmallPhone ? 0.92 : 1.05);
+
+    const { col, row } = getTileGridPos(tileId);
+    // Exact center of tile relative to board center (normalized -0.5..+0.5)
+    const normX = (col - 0.5) / 11 - 0.5;
+    const normY = (row - 0.5) / 11 - 0.5;
+    const tileX = normX * (BOARD_PX - 24);
+    const tileY = normY * (BOARD_PX - 24);
+
+    setSmooth(true);
+    setTransform({
+      x: -tileX * targetScale,
+      y: -tileY * targetScale - 12,
+      scale: targetScale,
+    });
+  }, []);
+
+  // Initial fit on mount / resize
   useEffect(() => {
     const updateFit = () => {
       setSmooth(false);
@@ -65,9 +89,30 @@ export const Board2D: React.FC = () => {
     updateFit();
     window.addEventListener('resize', updateFit);
     return () => window.removeEventListener('resize', updateFit);
-  }, []);
+  }, [computeFitTransform]);
 
-  // Respond to Zoom In / Zoom Out / Reset / Focus Friend Tile commands
+  // AUTO-FOCUS: Follow the active player smoothly when their turn starts & as they walk!
+  const activePlayer = players[currentPlayerIndex];
+  const activePos = activePlayer?.position ?? 0;
+
+  useEffect(() => {
+    if (!autoFollow || isUserDraggingRef.current) return;
+
+    if (phase === 'rolling') {
+      // Focus cleanly on the center Dice Tray when rolling
+      const el = containerRef.current;
+      const isSmall = (el?.getBoundingClientRect().width ?? 400) < 460;
+      setSmooth(true);
+      setTransform({ x: 0, y: -8, scale: isSmall ? 0.68 : 0.85 });
+      return;
+    }
+
+    if (activePlayer && !activePlayer.bankrupt) {
+      focusOnTile(activePos);
+    }
+  }, [autoFollow, phase, currentPlayerIndex, activePos, activePlayer, focusOnTile]);
+
+  // Respond to explicit Zoom In / Zoom Out / Reset / Focus Friend commands
   useEffect(() => {
     if (boardCommand.seq === 0) return;
     setSmooth(true);
@@ -78,27 +123,19 @@ export const Board2D: React.FC = () => {
     }
 
     if (boardCommand.type === 'zoom_in') {
-      setTransform((t) => ({ ...t, scale: Math.min(2.2, t.scale * 1.28) }));
+      setTransform((t) => ({ ...t, scale: Math.min(2.2, t.scale * 1.25) }));
       return;
     }
 
     if (boardCommand.type === 'zoom_out') {
-      setTransform((t) => ({ ...t, scale: Math.max(0.38, t.scale * 0.78) }));
+      setTransform((t) => ({ ...t, scale: Math.max(0.35, t.scale * 0.78) }));
       return;
     }
 
     if (boardCommand.type === 'focus_tile' && typeof boardCommand.tileId === 'number') {
-      const { col, row } = getTileGridPos(boardCommand.tileId);
-      const tileCenterX = (col - 0.5) * CELL_PX - BOARD_PX / 2;
-      const tileCenterY = (row - 0.5) * CELL_PX - BOARD_PX / 2;
-      const targetScale = 1.25;
-      setTransform({
-        x: -tileCenterX * targetScale,
-        y: -tileCenterY * targetScale,
-        scale: targetScale,
-      });
+      focusOnTile(boardCommand.tileId, 1.15);
     }
-  }, [boardCommand.seq, boardCommand.type, boardCommand.tileId]);
+  }, [boardCommand.seq, boardCommand.type, boardCommand.tileId, computeFitTransform, focusOnTile]);
 
   const playerColorMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -106,10 +143,11 @@ export const Board2D: React.FC = () => {
     return map;
   }, [players]);
 
-  // Smooth touch pan & pinch-to-zoom handlers
+  // Touch pan & pinch-to-zoom handlers
   const handlePointerDown = (e: React.PointerEvent) => {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    isUserDraggingRef.current = true;
     setSmooth(false);
 
     if (pointersRef.current.size === 1) {
@@ -130,8 +168,8 @@ export const Board2D: React.FC = () => {
       lastDragPosRef.current = { x: e.clientX, y: e.clientY };
       setTransform((t) => ({
         ...t,
-        x: Math.max(-520, Math.min(520, t.x + dx)),
-        y: Math.max(-520, Math.min(520, t.y + dy)),
+        x: Math.max(-560, Math.min(560, t.x + dx)),
+        y: Math.max(-560, Math.min(560, t.y + dy)),
       }));
     } else if (pointersRef.current.size === 2) {
       const pts = Array.from(pointersRef.current.values());
@@ -140,7 +178,7 @@ export const Board2D: React.FC = () => {
         const ratio = dist / lastPinchDistRef.current;
         setTransform((t) => ({
           ...t,
-          scale: Math.min(2.3, Math.max(0.36, t.scale * ratio)),
+          scale: Math.min(2.3, Math.max(0.34, t.scale * ratio)),
         }));
       }
       lastPinchDistRef.current = dist;
@@ -155,6 +193,7 @@ export const Board2D: React.FC = () => {
       lastDragPosRef.current = { x: only.x, y: only.y };
     } else {
       lastDragPosRef.current = null;
+      isUserDraggingRef.current = false;
     }
   };
 
@@ -163,7 +202,7 @@ export const Board2D: React.FC = () => {
     const factor = e.deltaY < 0 ? 1.1 : 0.9;
     setTransform((t) => ({
       ...t,
-      scale: Math.min(2.3, Math.max(0.36, t.scale * factor)),
+      scale: Math.min(2.3, Math.max(0.34, t.scale * factor)),
     }));
   };
 
@@ -175,7 +214,7 @@ export const Board2D: React.FC = () => {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onWheel={handleWheel}
-      className="w-full h-full relative overflow-hidden touch-none flex items-center justify-center bg-[radial-gradient(circle_at_center,#1E3A5F_0%,#0F172A_100%)] select-none"
+      className="w-full h-full relative overflow-hidden touch-none flex items-center justify-center bg-[radial-gradient(circle_at_center,#1E3A5F_0%,#0B1324_100%)] select-none"
     >
       {/* Pan & Zoom Transform Layer */}
       <div
@@ -183,29 +222,29 @@ export const Board2D: React.FC = () => {
           width: BOARD_PX,
           height: BOARD_PX,
           transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
-          transition: smooth ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+          transition: smooth ? 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
         }}
-        className="relative shrink-0 rounded-[28px] bg-[#C68B59] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.55)] border-4 border-[#E6B88A]"
+        className="relative shrink-0 rounded-[32px] bg-gradient-to-br from-[#D49A6A] via-[#C68B59] to-[#A66E3E] p-3 shadow-[0_28px_70px_rgba(0,0,0,0.6)] border-4 border-[#F2CFA0]"
       >
-        {/* 11x11 Classic Thai Board Grid */}
-        <div className="w-full h-full grid grid-cols-11 grid-rows-11 gap-[2px] bg-slate-400/80 rounded-2xl overflow-hidden relative">
-          {/* Center Thailand Diorama & 2D Dice Arena */}
+        {/* Inner 11x11 Classic Board Grid (Tokens use exact % inside this exact container!) */}
+        <div className="w-full h-full grid grid-cols-11 grid-rows-11 gap-[2px] bg-slate-300/90 rounded-[22px] overflow-hidden relative shadow-inner">
+          {/* Center Thailand Park & 2D Dice Arena */}
           <div
             style={{ gridColumn: '2 / 11', gridRow: '2 / 11' }}
-            className="bg-gradient-to-br from-[#ECFDF5] via-[#FFFBEB] to-[#E0F2FE] relative flex flex-col items-center justify-center gap-3 p-4 overflow-hidden"
+            className="bg-[radial-gradient(circle_at_center,#FFFDF7_0%,#ECFDF5_65%,#DBEAFE_100%)] relative flex flex-col items-center justify-center gap-3.5 p-5 overflow-hidden"
           >
-            {/* Cute decorative corner landmarks */}
-            <div className="absolute top-3 left-4 text-3xl opacity-80 pointer-events-none">🛕</div>
-            <div className="absolute top-3 right-4 text-3xl opacity-80 pointer-events-none">🏔️</div>
-            <div className="absolute bottom-3 left-4 text-3xl opacity-80 pointer-events-none">🎁</div>
-            <div className="absolute bottom-3 right-4 text-3xl opacity-80 pointer-events-none">🏝️</div>
+            {/* Subtle decorative Thai accents */}
+            <div className="absolute top-4 left-5 text-3xl opacity-80 pointer-events-none select-none">🛕</div>
+            <div className="absolute top-4 right-5 text-3xl opacity-80 pointer-events-none select-none">🏔️</div>
+            <div className="absolute bottom-4 left-5 text-3xl opacity-80 pointer-events-none select-none">🏮</div>
+            <div className="absolute bottom-4 right-5 text-3xl opacity-80 pointer-events-none select-none">🏝️</div>
 
-            {/* Title Banner */}
+            {/* Title Plaque */}
             <div className="text-center">
-              <div className="inline-block px-3 py-0.5 rounded-full bg-amber-400/30 border border-amber-500/40 text-amber-900 text-[11px] font-extrabold">
-                🇹🇭 ท่องเที่ยวทั่วไทย 2D
+              <div className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-amber-400/25 border border-amber-500/40 text-amber-900 text-xs font-extrabold">
+                🇹🇭 ท่องเที่ยวทั่วไทย
               </div>
-              <h2 className="text-3xl font-black tracking-tight text-[#1D3557] drop-shadow-sm mt-0.5">
+              <h2 className="text-4xl font-black tracking-tight text-[#1D3557] drop-shadow-sm mt-0.5">
                 ซุปเปอร์เศรษฐี
               </h2>
             </div>
@@ -213,28 +252,29 @@ export const Board2D: React.FC = () => {
             {/* 2D Bouncing Dice Tray */}
             <Dice2D />
 
-            {/* Center Bank & Free Parking Pot targets for Flying Cash animation */}
+            {/* Bank & Free Parking Pot targets for Flying Cash animation */}
             <div className="flex items-center gap-3 mt-1">
               <div
                 id="cash-target-bank"
-                className="px-3.5 py-1.5 rounded-2xl bg-indigo-900 text-amber-200 text-xs font-extrabold shadow-md flex items-center gap-1.5 border border-indigo-400/40"
+                className="px-4 py-1.5 rounded-2xl bg-[#1D3557] text-amber-200 text-xs font-extrabold shadow-md flex items-center gap-1.5 border border-amber-300/40"
               >
                 🏦 ธนาคารกลาง
               </div>
               <div
                 id="cash-target-pot"
-                className="px-3.5 py-1.5 rounded-2xl bg-emerald-700 text-white text-xs font-extrabold shadow-md flex items-center gap-1.5 border border-emerald-300/50"
+                className="px-4 py-1.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md flex items-center gap-1.5 border border-emerald-300/60"
               >
                 🅿️ กองกลาง {freeParkingPot.toLocaleString('th-TH')}฿
               </div>
             </div>
           </div>
 
-          {/* 40 Clickable Board Tiles */}
+          {/* 40 Clickable Cute Board Tiles */}
           {BOARD_TILES.map((tile) => {
             const { col, row } = getTileGridPos(tile.id);
             const prop = properties[tile.id];
             const ownerColor = prop?.ownerId ? playerColorMap[prop.ownerId] : null;
+            const isActiveTile = activePlayer && !activePlayer.bankrupt && activePlayer.position === tile.id;
             const isFestivalBoosted =
               activeFestival &&
               (activeFestival.targetTileIds?.includes(tile.id) ||
@@ -242,18 +282,18 @@ export const Board2D: React.FC = () => {
 
             const bgClass =
               tile.type === 'start'
-                ? 'bg-amber-100'
+                ? 'bg-gradient-to-br from-amber-100 to-amber-200'
                 : tile.type === 'go_to_jail'
-                  ? 'bg-rose-100'
+                  ? 'bg-gradient-to-br from-rose-100 to-rose-200'
                   : tile.type === 'free_parking'
-                    ? 'bg-emerald-100'
+                    ? 'bg-gradient-to-br from-emerald-100 to-teal-100'
                     : tile.type === 'jail'
-                      ? 'bg-indigo-100'
+                      ? 'bg-gradient-to-br from-indigo-100 to-slate-200'
                       : tile.type === 'chance'
-                        ? 'bg-orange-100'
+                        ? 'bg-gradient-to-br from-rose-50 to-orange-100'
                         : tile.type === 'treasure'
-                          ? 'bg-yellow-100'
-                          : 'bg-[#FFFDF7]';
+                          ? 'bg-gradient-to-br from-amber-50 to-yellow-100'
+                          : 'bg-[#FFFDF9]';
 
             return (
               <button
@@ -264,49 +304,57 @@ export const Board2D: React.FC = () => {
                   setSelectedTileId(tile.id);
                 }}
                 style={{ gridColumn: col, gridRow: row }}
-                className={`${bgClass} relative flex flex-col items-center justify-between p-0.5 text-center overflow-hidden hover:brightness-95 active:scale-95 transition ${
-                  isFestivalBoosted ? 'ring-2 ring-inset ring-amber-400' : ''
+                className={`${bgClass} relative flex flex-col items-center justify-between p-0.5 text-center overflow-hidden hover:brightness-95 transition ${
+                  isActiveTile
+                    ? 'ring-[3px] ring-inset ring-amber-400 z-10'
+                    : isFestivalBoosted
+                      ? 'ring-2 ring-inset ring-orange-400'
+                      : ''
                 }`}
               >
-                {/* Property Color Header */}
+                {/* Property Color Header + Houses/Hotel */}
                 {tile.colorHex ? (
                   <div
-                    className="w-full h-2.5 rounded-t-[3px] shrink-0 flex items-center justify-center gap-0.5"
+                    className="w-full h-3.5 rounded-t-[4px] shrink-0 flex items-center justify-center shadow-inner"
                     style={{ backgroundColor: tile.colorHex }}
                   >
                     {prop && prop.houses > 0 && prop.houses < 5 && (
-                      <span className="text-[7px] leading-none tracking-tighter">
+                      <span className="text-[8px] leading-none drop-shadow">
                         {'🏠'.repeat(prop.houses)}
                       </span>
                     )}
-                    {prop && prop.houses === 5 && <span className="text-[8px] leading-none">🏨</span>}
+                    {prop && prop.houses === 5 && (
+                      <span className="text-[10px] leading-none drop-shadow">🏨</span>
+                    )}
                   </div>
                 ) : (
                   <div className="h-1 shrink-0" />
                 )}
 
-                {/* Emoji */}
-                <div className="text-lg leading-none">{tile.emoji}</div>
+                {/* Tile Emoji */}
+                <div className="text-xl leading-none drop-shadow-sm">{tile.emoji}</div>
 
-                {/* Short Thai Name */}
-                <div className="text-[8.5px] font-extrabold text-slate-900 leading-tight px-0.5 line-clamp-1 w-full">
+                {/* Crisp Thai Short Name */}
+                <div className="text-[9.5px] font-extrabold text-slate-900 leading-tight px-0.5 line-clamp-1 w-full">
                   {tile.shortName}
                 </div>
 
-                {/* Price / Tax */}
-                <div className="text-[8px] font-bold leading-none pb-0.5">
+                {/* Price / Tax Pill */}
+                <div className="text-[8.5px] font-black leading-none pb-1">
                   {tile.price ? (
-                    <span className="text-emerald-700">{(tile.price / 1000).toFixed(tile.price % 1000 === 0 ? 0 : 1)}K</span>
+                    <span className="text-emerald-700">
+                      {(tile.price / 1000).toFixed(tile.price % 1000 === 0 ? 0 : 1)}K
+                    </span>
                   ) : tile.taxAmount ? (
                     <span className="text-rose-600">-{tile.taxAmount / 1000}K</span>
                   ) : tile.type === 'start' ? (
-                    <span className="text-amber-700">+20K</span>
+                    <span className="text-amber-800">+20K</span>
                   ) : (
                     <span className="opacity-0">.</span>
                   )}
                 </div>
 
-                {/* Owner Strip Indicator */}
+                {/* Owner Color Bar */}
                 {ownerColor && (
                   <div
                     className="absolute bottom-0 left-0 right-0 h-1.5"
@@ -317,7 +365,7 @@ export const Board2D: React.FC = () => {
             );
           })}
 
-          {/* Animated 2D Player Tokens Overlay */}
+          {/* EXACTLY CENTERED 2D Player Tokens Overlay */}
           {players.map((p, idx) => {
             if (p.bankrupt) return null;
             const { col, row } = getTileGridPos(p.position);
@@ -325,36 +373,42 @@ export const Board2D: React.FC = () => {
             const slot = Math.max(0, sameTile.findIndex((o) => o.id === p.id));
             const isActive = idx === currentPlayerIndex;
 
-            const offsetAngle = (slot / Math.max(1, sameTile.length)) * Math.PI * 2;
-            const offsetR = sameTile.length > 1 ? 12 : 0;
-            const leftPx = (col - 0.5) * CELL_PX + Math.cos(offsetAngle) * offsetR;
-            const topPx = (row - 0.5) * CELL_PX + Math.sin(offsetAngle) * offsetR;
+            // Exact % center of the tile inside the 11x11 grid!
+            const centerLeftPct = ((col - 0.5) / 11) * 100;
+            const centerTopPct = ((row - 0.5) / 11) * 100;
+
+            // Tight symmetric offset when 2+ players stand on the same tile
+            const offsetAngle = (slot / Math.max(1, sameTile.length)) * Math.PI * 2 - Math.PI / 4;
+            const offsetPx = sameTile.length > 1 ? 10 : 0;
+            const dx = Math.cos(offsetAngle) * offsetPx;
+            const dy = Math.sin(offsetAngle) * offsetPx;
 
             return (
               <div
                 key={p.id}
                 style={{
-                  left: leftPx,
-                  top: topPx,
-                  zIndex: isActive ? 30 : 20 + slot,
+                  left: `calc(${centerLeftPct}% + ${dx}px)`,
+                  top: `calc(${centerTopPct}% + ${dy}px)`,
+                  zIndex: isActive ? 35 : 20 + slot,
                 }}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-150 ease-out flex flex-col items-center"
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-150 ease-out"
               >
-                {/* Floating Name Tag */}
+                {/* Name Tag positioned ABOVE the circle so the circle stays dead-center in the tile! */}
                 <div
-                  className={`px-1.5 py-0.5 rounded-full text-[8px] font-black whitespace-nowrap shadow-md mb-0.5 border ${
+                  className={`absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[8px] font-black whitespace-nowrap shadow-md border ${
                     isActive
-                      ? 'bg-amber-400 text-slate-950 border-white scale-105'
+                      ? 'bg-amber-400 text-slate-950 border-white'
                       : 'bg-slate-900/90 text-white border-white/30'
                   }`}
                 >
                   {p.name.slice(0, 8)}
                 </div>
-                {/* Cute Token Badge */}
+
+                {/* Centered Token Circle */}
                 <div
                   style={{ backgroundColor: p.color }}
-                  className={`w-8 h-8 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-base ${
-                    isActive ? 'ring-4 ring-amber-300/80 animate-bounce' : ''
+                  className={`w-9 h-9 rounded-full border-[2.5px] border-white shadow-[0_4px_10px_rgba(0,0,0,0.4)] flex items-center justify-center text-lg ${
+                    isActive ? 'ring-4 ring-amber-300/90 scale-110' : ''
                   }`}
                 >
                   {TOKEN_EMOJI[p.token] || '⭐'}
