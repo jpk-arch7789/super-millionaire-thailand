@@ -189,6 +189,12 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
                   กู้ธนาคารได้สูงสุด <b>50% ของทรัพย์สินรวม</b> (ดอกเบี้ย 10%/รอบ START) หรือจำนองโฉนดรับเงินสด 50% ได้ทันที
                 </p>
               </div>
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-rose-900">💀 วิกฤตหนี้ &amp; เสี่ยงดวงล้างหนี้ 50/50</div>
+                <p className="text-slate-700">
+                  หากเงินสดติดลบ สามารถ <b>กู้ธนาคาร / ขายหุ้น / จำนองโฉนด</b> หรือกด <b>🎲 เสี่ยงดวงปาฏิหาริย์เจ้าสัวล้างหนี้ (50/50 ใช้ได้ 1 ครั้ง/เกม)</b> — ดวงเฮงได้ล้างหนี้ +20,000฿, ดวงแตกขึ้นข่าวหน้าหนึ่งล้มละลายและปล่อยโฉนดคืนตลาด!
+                </p>
+              </div>
             </>
           )}
 
@@ -201,7 +207,9 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
                 </p>
               </div>
 
-              <div className="font-extrabold text-amber-900 pt-1">✨ สมบัติประจำ 8 ภูมิภาค (ปลดล็อกเมื่อครบสี)</div>
+              <div className="font-extrabold text-amber-900 pt-1">
+                ✨ สมบัติ 8 ภูมิภาค (ปลดล็อกเมื่อถือ 2 จังหวัดในสีเดียวกัน / สร้างโรงแรม / สุ่มดรอป 35% จากหีบสมบัติ! ครบ 3 ชิ้นรับ +5,000฿ ทุกรอบ START)
+              </div>
               <div className="space-y-1.5">
                 {REGIONAL_TREASURES.map((tr) => (
                   <div

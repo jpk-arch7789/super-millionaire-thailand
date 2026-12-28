@@ -734,6 +734,7 @@ export const DeedsWalletModal: React.FC<{ open: boolean; onClose: () => void }> 
 
 export const TreasuresModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const players = useGameStore((s) => s.players);
+  const properties = useGameStore((s) => s.properties);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
   const playMode = useGameStore((s) => s.playMode);
   const myPlayerId = useGameStore((s) => s.myPlayerId);
@@ -745,43 +746,73 @@ export const TreasuresModal: React.FC<{ open: boolean; onClose: () => void }> = 
       : players[currentPlayerIndex];
   if (!player) return null;
 
+  const unlockedCount = player.unlockedTreasures.length;
+
   return (
     <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div
-        className="w-full max-w-md bg-gradient-to-b from-amber-50 to-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3 max-h-[82dvh] overflow-y-auto"
+        className="w-full max-w-md bg-gradient-to-b from-amber-50 to-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3 max-h-[84dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h3 className="font-extrabold text-lg flex items-center gap-2 text-amber-800">
-            <Sparkles className="w-5 h-5 text-amber-500" /> ตู้สมบัติประจำ 8 ภูมิภาค
+            <Sparkles className="w-5 h-5 text-amber-500" /> ตู้สมบัติ 8 ภูมิภาค ({unlockedCount}/8)
           </h3>
           <button onClick={onClose} className="p-1.5 rounded-full bg-amber-100"><X className="w-4 h-4" /></button>
         </div>
-        <p className="text-xs text-slate-600">สะสมโฉนดครบกลุ่มสีเพื่อปลดล็อกสมบัติประจำภาคและรับโบนัสพิเศษติดตัว!</p>
+
+        <div className="bg-amber-100/80 border border-amber-300 rounded-2xl p-2.5 text-[11px] text-amber-950 space-y-0.5 font-semibold">
+          <div>🔓 <b>3 วิธีปลดล็อกง่ายๆ:</b></div>
+          <div>1. สะสมโฉนดในสีเดียวกันแค่ <b>2 จังหวัด</b></div>
+          <div>2. ลุ้นดรอปฟรี <b>35%</b> ทุกครั้งที่เปิดช่อง <b>หีบสมบัติ 🎁</b></div>
+          <div>3. สร้าง <b>โรงแรม 🏨</b> บนจังหวัดใดก็ได้ ปลดล็อกสีนั้นทันที!</div>
+          {unlockedCount >= 3 && (
+            <div className="pt-1 text-emerald-700 font-black">
+              🏆 ฉายานักล่าสมบัติเปิดใช้งานแล้ว! (+5,000฿ ทุกครั้งที่ผ่าน START)
+            </div>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-2">
           {REGIONAL_TREASURES.map((tr) => {
             const unlocked = player.unlockedTreasures.includes(tr.group);
+            const groupIds = getGroupTileIds(tr.group);
+            const ownedInGroup = groupIds.filter((id) => properties[id]?.ownerId === player.id).length;
+            const pct = unlocked ? 100 : Math.min(100, Math.round((ownedInGroup / 2) * 100));
+
             return (
               <div
                 key={tr.group}
                 className={`flex items-center gap-3 p-3 rounded-2xl border-2 ${
-                  unlocked ? 'bg-amber-100/70 border-amber-400' : 'bg-slate-50 border-slate-200 opacity-65'
+                  unlocked ? 'bg-amber-100/75 border-amber-400 shadow-sm' : 'bg-white border-slate-200'
                 }`}
               >
                 <div
                   className="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0"
-                  style={{ backgroundColor: `${tr.colorHex}25` }}
+                  style={{ backgroundColor: `${tr.colorHex}28` }}
                 >
                   {unlocked ? tr.emoji : '🔒'}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-extrabold text-xs flex items-center gap-1.5">
                     <span>{tr.name}</span>
-                    {unlocked && <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[10px]">ปลดล็อกแล้ว</span>}
+                    {unlocked ? (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[10px]">ปลดล็อกแล้ว</span>
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">
+                        {ownedInGroup}/2 จังหวัด
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-500">{tr.region}</div>
                   <div className="text-[11px] font-semibold text-amber-900 mt-0.5">{tr.bonusDescription}</div>
+                  {!unlocked && (
+                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1.5">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pct}%`, backgroundColor: tr.colorHex }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             );

@@ -57,6 +57,7 @@ export interface Player {
   jailTurns: number;
   getOutOfJailCards: number;
   bankrupt: boolean;
+  lastChanceUsed?: boolean;
   unlockedTreasures: ColorGroup[];
   deposits?: Record<string, number>; // bankId -> deposited Baht
   stocks?: Record<string, { shares: number; avgCost: number }>; // stockId -> holdings

@@ -24,6 +24,7 @@ import {
 import { BOARD_TILES } from '../data/boardData';
 import { getCareerById } from '../data/careersData';
 import { useGameStore } from '../store/gameStore';
+import { BankruptcyModal } from './BankruptcyModal';
 import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
 import { ElectionModal } from './ElectionModal';
@@ -83,7 +84,7 @@ export const GameHUD: React.FC = () => {
     toggleMyAutoPlay,
   } = useGameStore();
 
-  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules' | 'ledger'>('none');
+  const [openModal, setOpenModal] = useState<'none' | 'bank' | 'deeds' | 'treasures' | 'trade' | 'rules' | 'ledger' | 'crisis'>('none');
   const [profilePlayerId, setProfilePlayerId] = useState<string | null>(null);
   const [showReactions, setShowReactions] = useState(false);
   const [topMinimized, setTopMinimized] = useState(false);
@@ -514,10 +515,10 @@ export const GameHUD: React.FC = () => {
 
             {phase === 'action' && isNegativeCashBlocked && (
               <button
-                onClick={() => setOpenModal('bank')}
+                onClick={() => setOpenModal('crisis')}
                 className="w-full py-3 rounded-full bg-rose-600 border-2 border-white text-white font-black text-sm shadow-xl animate-pulse"
               >
-                ⚠️ เงินติดลบ! กดเปิดธนาคารเพื่อกู้/จำนอง
+                🚨 วิกฤตเงินติดลบ! กดเลือกทางรอด / เสี่ยงดวงล้างหนี้
               </button>
             )}
 
@@ -593,6 +594,12 @@ export const GameHUD: React.FC = () => {
       <RulesModal open={openModal === 'rules'} onClose={() => setOpenModal('none')} />
       <PlayerProfileModal playerId={profilePlayerId} onClose={() => setProfilePlayerId(null)} />
       <ElectionModal />
+      <BankruptcyModal
+        openCrisis={openModal === 'crisis'}
+        onCloseCrisis={() => setOpenModal('none')}
+        onOpenFinance={() => setOpenModal('bank')}
+        onOpenDeeds={() => setOpenModal('deeds')}
+      />
     </>
   );
 };

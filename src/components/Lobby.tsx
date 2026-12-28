@@ -4,6 +4,7 @@ import { useGameStore } from '../store/gameStore';
 import { TokenStyle } from '../types/game';
 import { ChibiAvatar } from './ChibiAvatar';
 import { RulesModal } from './RulesModal';
+import { WelcomeGuideModal } from './WelcomeGuideModal';
 
 const TOKENS: { id: TokenStyle; label: string; emoji: string }[] = [
   { id: 'tuktuk', label: 'ตุ๊กตุ๊ก', emoji: '🛺' },
@@ -392,6 +393,7 @@ export const Lobby: React.FC = () => {
         </div>
       </div>
       <RulesModal open={showGuideModal} onClose={() => setShowGuideModal(false)} />
+      <WelcomeGuideModal />
     </div>
   );
 };

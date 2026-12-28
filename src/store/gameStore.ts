@@ -111,6 +111,7 @@ export interface GameState {
   cashTransfers: CashTransferEvent[];
   toast: { id: string; text: string; emoji: string } | null;
   turnBanner: { id: string; text: string } | null;
+  bankruptAnnouncement: { id: string; playerName: string; roundsSurvived: number; propsLost: number; reason: string } | null;
 
   // 2D / 2.5D Isometric Board View Controls
   boardCommand: { type: 'zoom_in' | 'zoom_out' | 'reset' | 'focus_tile'; tileId?: number; seq: number };
@@ -163,6 +164,8 @@ export interface GameState {
   respondTrade: (accept: boolean) => void;
 
   declareBankruptcy: () => void;
+  attemptLastChanceBailout: () => void;
+  dismissBankruptAnnouncement: () => void;
   sendReaction: (emoji: string, text: string) => void;
 
   setSelectedTileId: (tileId: number | null) => void;
@@ -403,7 +406,7 @@ export const useGameStore = create<GameState>((set, get) => {
     autoTurnTimer = window.setTimeout(check, delayMs);
   };
 
-  const checkTreasuresForPlayer = (playerId: string) => {
+  const checkTreasuresForPlayer = (playerId: string, forceUnlockGroup?: ColorGroup) => {
     const s = get();
     if (!s.rules.enableTreasures) return;
     const player = s.players.find((p) => p.id === playerId);
@@ -413,9 +416,10 @@ export const useGameStore = create<GameState>((set, get) => {
     const newlyUnlocked: ColorGroup[] = [];
 
     for (const g of groups) {
+      if (player.unlockedTreasures.includes(g)) continue;
       const ids = getGroupTileIds(g);
-      const ownsAll = ids.every((id) => s.properties[id]?.ownerId === playerId);
-      if (ownsAll && !player.unlockedTreasures.includes(g)) {
+      const ownedCount = ids.filter((id) => s.properties[id]?.ownerId === playerId).length;
+      if (ownedCount >= 2 || forceUnlockGroup === g) {
         newlyUnlocked.push(g);
       }
     }
@@ -432,7 +436,7 @@ export const useGameStore = create<GameState>((set, get) => {
         const tr = REGIONAL_TREASURES.find((t) => t.group === g);
         if (tr) {
           sound.playFanfare();
-          pushLog(tr.emoji, `${player.name} ปลดล็อกสมบัติ "${tr.name}"! (${tr.bonusDescription})`, true);
+          pushLog(tr.emoji, `✨ ${player.name} ปลดล็อกสมบัติ "${tr.name}"! (${tr.bonusDescription})`, true);
         }
       }
     }
@@ -446,6 +450,7 @@ export const useGameStore = create<GameState>((set, get) => {
     const hasBrownTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('brown');
     const baseBonus = exactLanding ? 40000 : 20000;
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
+    const treasureHunterBonus = s.rules.enableTreasures && player.unlockedTreasures.length >= 3 ? 5000 : 0;
     const pilotBonus = player.careerId === 'pilot' ? 3000 : 0;
     const travelPolicyBonus = s.activePolicy?.partyId === 'travel' ? 10000 : 0;
 
@@ -470,7 +475,7 @@ export const useGameStore = create<GameState>((set, get) => {
       businessIncome = Math.round(businessIncome * 1.15);
     }
 
-    const totalGain = baseBonus + treasureBonus + pilotBonus + travelPolicyBonus + depositInterest + businessIncome;
+    const totalGain = baseBonus + treasureBonus + treasureHunterBonus + pilotBonus + travelPolicyBonus + depositInterest + businessIncome;
 
     let loanInterest = 0;
     let newLoanRounds = player.loanRoundsLeft;
@@ -1017,6 +1022,7 @@ export const useGameStore = create<GameState>((set, get) => {
     cashTransfers: [],
     toast: null,
     turnBanner: null,
+    bankruptAnnouncement: null,
 
     boardCommand: { type: 'reset', seq: 0 },
     autoFollow: true,
@@ -1572,6 +1578,14 @@ export const useGameStore = create<GameState>((set, get) => {
         return;
       }
 
+      if (s.rules.enableTreasures && card.deck === 'treasure' && Math.random() < 0.35) {
+        const locked = REGIONAL_TREASURES.filter((t) => !player.unlockedTreasures.includes(t.group));
+        if (locked.length > 0) {
+          const drop = locked[Math.floor(Math.random() * locked.length)];
+          checkTreasuresForPlayer(player.id, drop.group);
+        }
+      }
+
       broadcastSync();
       scheduleAutoNextTurn(900);
     },
@@ -1797,6 +1811,9 @@ export const useGameStore = create<GameState>((set, get) => {
         `${player.name} สร้าง${nextHouses === 5 ? 'โรงแรม' : `บ้านหลังที่ ${nextHouses}`} ที่ ${tile.name} (${formatBaht(cost)})`,
         true
       );
+      if (nextHouses === 5 && tile.colorGroup) {
+        checkTreasuresForPlayer(player.id, tile.colorGroup);
+      }
       broadcastSync();
       scheduleAutoNextTurn(900);
     },
@@ -2377,27 +2394,72 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = s.players[s.currentPlayerIndex];
       if (!player) return;
 
+      let propsLost = 0;
       const updatedProps = { ...s.properties };
       for (const [k, v] of Object.entries(updatedProps)) {
         if (v.ownerId === player.id) {
+          propsLost += 1;
           updatedProps[Number(k)] = { ownerId: null, houses: 0, mortgaged: false };
         }
       }
 
       set((cur) => ({
         players: cur.players.map((p) =>
-          p.id === player.id ? { ...p, bankrupt: true, cash: 0, loan: 0 } : p
+          p.id === player.id
+            ? { ...p, bankrupt: true, cash: 0, loan: 0, deposits: {}, stocks: {}, businesses: [] }
+            : p
         ),
         properties: updatedProps,
         pendingPurchase: null,
         pendingBuild: null,
         activeCard: null,
         cardDraw: null,
+        bankruptAnnouncement: {
+          id: `bk-${Date.now()}`,
+          playerName: player.name,
+          roundsSurvived: s.roundNumber,
+          propsLost,
+          reason: 'เงินสดติดลบและถูกยึดทรัพย์สินขายทอดตลาดทั้งหมด!',
+        },
       }));
       sound.playAlert();
-      pushLog('💀', `${player.name} ล้มละลาย! โฉนดทั้งหมดถูกคืนกลับธนาคาร`, true);
+      pushLog('📰', `ข่าวหน้าหนึ่ง! ${player.name} ล้มละลาย! โฉนด ${propsLost} แปลงถูกปล่อยคืนตลาด`, true);
       get().endTurn();
     },
+
+    attemptLastChanceBailout: () => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      if (!player || player.bankrupt || player.lastChanceUsed || player.cash >= 0) return;
+
+      const miracle = Math.random() < 0.5;
+      if (miracle) {
+        const gain = Math.abs(player.cash) + 20000;
+        set((cur) => ({
+          players: cur.players.map((p) =>
+            p.id === player.id ? { ...p, cash: 20000, lastChanceUsed: true } : p
+          ),
+        }));
+        recordTransaction(player.id, gain, '✨', 'ปาฏิหาริย์เจ้าสัวใจดีมาช่วยล้างหนี้!', 'เจ้าสัว');
+        emitCashTransfer('bank', player.id, gain, 'ล้างหนี้ปาฏิหาริย์!');
+        sound.playFanfare();
+        spawnCashPopup(player.name, gain, 'ปาฏิหาริย์รอดล้มละลาย!');
+        pushLog('✨', `ปาฏิหาริย์! เจ้าสัวใจดีมาช่วยล้างหนี้ให้ ${player.name} รอดตายพร้อมเงิน +20,000฿!`, true);
+        broadcastSync();
+        scheduleAutoNextTurn(1100);
+      } else {
+        set((cur) => ({
+          players: cur.players.map((p) =>
+            p.id === player.id ? { ...p, lastChanceUsed: true } : p
+          ),
+        }));
+        pushLog('💀', `เสี่ยงดวงล้างหนี้ไม่สำเร็จ! ${player.name} โดนเจ้าหนี้บุกยึดทรัพย์!`, true);
+        get().declareBankruptcy();
+      }
+    },
+
+    dismissBankruptAnnouncement: () => set({ bankruptAnnouncement: null }),
 
     sendReaction: (emoji, text) => {
       const s = get();
