@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
 import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData';
+import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
+  BankRuntimeState,
   CashTransferEvent,
   ColorGroup,
   EventCard,
@@ -11,6 +13,7 @@ import {
   Player,
   PropertyState,
   ReactionBubble,
+  StockRuntimeState,
   TokenStyle,
   TradeOffer,
   TransactionRecord,
@@ -73,6 +76,9 @@ export interface GameState {
   properties: Record<number, PropertyState>;
   freeParkingPot: number;
   activeFestival: FestivalEvent | null;
+  banksState: Record<string, BankRuntimeState>;
+  stocksState: Record<string, StockRuntimeState>;
+  marketHeadline: string | null;
 
   phase: 'idle' | 'rolling' | 'moving' | 'action';
   dice: [number, number];
@@ -130,6 +136,11 @@ export interface GameState {
 
   takeBankLoan: (amount: number) => void;
   repayBankLoan: (amount: number) => void;
+  depositToBank: (bankId: string, amount: number) => void;
+  withdrawFromBank: (bankId: string, amount: number) => void;
+  buyStock: (stockId: string, shares: number) => void;
+  sellStock: (stockId: string, shares: number) => void;
+  buyBusiness: (businessId: string) => void;
 
   payBail: () => void;
   useJailCard: () => void;
@@ -171,6 +182,26 @@ function createInitialProperties(): Record<number, PropertyState> {
     }
   }
   return props;
+}
+
+function createInitialBanksState(): Record<string, BankRuntimeState> {
+  const state: Record<string, BankRuntimeState> = {};
+  for (const b of BANKS) {
+    state[b.id] = { collapsed: false, reopenInRounds: 0 };
+  }
+  return state;
+}
+
+function createInitialStocksState(): Record<string, StockRuntimeState> {
+  const state: Record<string, StockRuntimeState> = {};
+  for (const st of STOCKS) {
+    state[st.id] = {
+      price: st.initialPrice,
+      prevPrice: st.initialPrice,
+      history: [st.initialPrice, st.initialPrice, st.initialPrice],
+    };
+  }
+  return state;
 }
 
 function makeLog(emoji: string, text: string): LogEntry {
@@ -302,6 +333,9 @@ export const useGameStore = create<GameState>((set, get) => {
             properties: s.properties,
             freeParkingPot: s.freeParkingPot,
             activeFestival: s.activeFestival,
+            banksState: s.banksState,
+            stocksState: s.stocksState,
+            marketHeadline: s.marketHeadline,
             phase: s.phase,
             dice: s.dice,
             doublesCount: s.doublesCount,
@@ -395,7 +429,25 @@ export const useGameStore = create<GameState>((set, get) => {
     const hasBrownTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('brown');
     const baseBonus = exactLanding ? 40000 : 20000;
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
-    const totalGain = baseBonus + treasureBonus;
+
+    // Bank Deposit Interest (only from non-collapsed banks!)
+    let depositInterest = 0;
+    const deposits = player.deposits || {};
+    for (const bank of BANKS) {
+      const depAmt = deposits[bank.id] || 0;
+      if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
+        depositInterest += Math.round(depAmt * bank.interestRate);
+      }
+    }
+
+    // Side Business Passive Income
+    let businessIncome = 0;
+    for (const bizId of player.businesses || []) {
+      const biz = BUSINESSES.find((b) => b.id === bizId);
+      if (biz) businessIncome += biz.incomePerLap;
+    }
+
+    const totalGain = baseBonus + treasureBonus + depositInterest + businessIncome;
 
     let loanInterest = 0;
     let newLoanRounds = player.loanRoundsLeft;
@@ -419,7 +471,13 @@ export const useGameStore = create<GameState>((set, get) => {
       ),
     }));
 
-    recordTransaction(playerId, totalGain, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
+    recordTransaction(playerId, baseBonus + treasureBonus, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
+    if (depositInterest > 0) {
+      recordTransaction(playerId, depositInterest, '💹', 'รับดอกเบี้ยเงินฝากธนาคาร', 'ธนาคาร');
+    }
+    if (businessIncome > 0) {
+      recordTransaction(playerId, businessIncome, '🏪', 'รับกำไรจากธุรกิจส่วนตัว', 'ธุรกิจ');
+    }
     if (loanInterest > 0) {
       recordTransaction(playerId, -loanInterest, '🏦', 'หักดอกเบี้ยเงินกู้ธนาคาร', 'ธนาคาร');
     }
@@ -429,9 +487,9 @@ export const useGameStore = create<GameState>((set, get) => {
     spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : 'ผ่าน START');
     pushLog(
       '🏁',
-      `${player.name} ${exactLanding ? 'ลงพอดีจุด START!' : 'ผ่านจุด START'} รับ ${formatBaht(totalGain)}${
-        loanInterest > 0 ? ` (หักดอกเบี้ย -${formatBaht(loanInterest)})` : ''
-      }`,
+      `${player.name} ผ่าน START รับ ${formatBaht(totalGain)}${
+        depositInterest > 0 ? ` (ดอกเบี้ย +${formatBaht(depositInterest)})` : ''
+      }${businessIncome > 0 ? ` (ธุรกิจ +${formatBaht(businessIncome)})` : ''}`,
       true
     );
   };
@@ -807,6 +865,9 @@ export const useGameStore = create<GameState>((set, get) => {
     properties: createInitialProperties(),
     freeParkingPot: 10000,
     activeFestival: null,
+    banksState: createInitialBanksState(),
+    stocksState: createInitialStocksState(),
+    marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! กดปุ่ม "ธนาคาร" เพื่อฝากกินดอก เทรดหุ้น และทำธุรกิจ',
 
     phase: 'idle',
     dice: [1, 1],
@@ -888,6 +949,9 @@ export const useGameStore = create<GameState>((set, get) => {
         properties: createInitialProperties(),
         freeParkingPot: 10000,
         activeFestival: null,
+        banksState: createInitialBanksState(),
+        stocksState: createInitialStocksState(),
+        marketHeadline: '📈 ตลาดหุ้นไทยเปิดทำการแล้ว! ฝากเงิน เทรดหุ้น ทำธุรกิจได้เลย',
         phase: 'idle',
         dice: [1, 1],
         doublesCount: 0,
@@ -1375,6 +1439,71 @@ export const useGameStore = create<GameState>((set, get) => {
       const wrappedRound = nextIdx <= s.currentPlayerIndex;
       const nextRound = wrappedRound ? s.roundNumber + 1 : s.roundNumber;
       let nextFestival = s.activeFestival;
+      let nextBanksState = s.banksState;
+      let nextStocksState = s.stocksState;
+      let nextHeadline = s.marketHeadline;
+      let nextPlayers = s.players;
+
+      if (wrappedRound) {
+        // 1. Update Live Stock Market Prices every round!
+        const updatedStocks: Record<string, StockRuntimeState> = {};
+        let biggestMover = { symbol: '', pct: 0 };
+        for (const st of STOCKS) {
+          const cur = s.stocksState[st.id] || { price: st.initialPrice, prevPrice: st.initialPrice, history: [st.initialPrice] };
+          // Slight positive bias (+3%) so investing feels rewarding while still volatile
+          const rawChange = (Math.random() * 2 - 0.94) * st.volatility;
+          const nextPrice = Math.max(300, Math.round((cur.price * (1 + rawChange)) / 100) * 100);
+          const pct = Math.round(((nextPrice - cur.price) / cur.price) * 100);
+          if (Math.abs(pct) > Math.abs(biggestMover.pct)) {
+            biggestMover = { symbol: st.symbol, pct };
+          }
+          updatedStocks[st.id] = {
+            price: nextPrice,
+            prevPrice: cur.price,
+            history: [...cur.history, nextPrice].slice(-8),
+          };
+        }
+        nextStocksState = updatedStocks;
+        if (biggestMover.symbol) {
+          nextHeadline =
+            biggestMover.pct >= 0
+              ? `📈 ตลาดหุ้นคึกคัก! หุ้น ${biggestMover.symbol} พุ่ง +${biggestMover.pct}%`
+              : `📉 ข่าวตลาด! หุ้น ${biggestMover.symbol} ร่วง ${biggestMover.pct}%`;
+        }
+
+        // 2. Roll Bank Collapse Risk & Reopen Countdown!
+        const updatedBanks: Record<string, BankRuntimeState> = {};
+        for (const b of BANKS) {
+          const cur = s.banksState[b.id] || { collapsed: false, reopenInRounds: 0 };
+          if (cur.collapsed) {
+            if (cur.reopenInRounds <= 1) {
+              updatedBanks[b.id] = { collapsed: false, reopenInRounds: 0 };
+              pushLog('🏦', `${b.name} ปรับโครงสร้างและเปิดให้บริการใหม่แล้ว!`);
+            } else {
+              updatedBanks[b.id] = { collapsed: true, reopenInRounds: cur.reopenInRounds - 1 };
+            }
+          } else if (b.collapseChance > 0 && nextRound >= 2 && Math.random() < b.collapseChance) {
+            // BANK COLLAPSED! Wipe deposits in this bank!
+            updatedBanks[b.id] = { collapsed: true, reopenInRounds: 3 };
+            nextPlayers = nextPlayers.map((p) => {
+              const lost = p.deposits?.[b.id] || 0;
+              if (lost > 0) {
+                recordTransaction(p.id, -lost, '💥', `${b.name} ล้มละลาย! เงินฝากสูญหาย`, b.name);
+                const nextDep = { ...(p.deposits || {}) };
+                delete nextDep[b.id];
+                return { ...p, deposits: nextDep };
+              }
+              return p;
+            });
+            sound.playAlert();
+            nextHeadline = `🚨 ข่าวด่วน! ${b.name} ล้มละลาย! เงินฝากในธนาคารนี้กลายเป็นศูนย์!`;
+            pushLog('💥', nextHeadline, true);
+          } else {
+            updatedBanks[b.id] = cur;
+          }
+        }
+        nextBanksState = updatedBanks;
+      }
 
       if (wrappedRound && s.rules.enableFestivals) {
         if (nextFestival) {
@@ -1389,12 +1518,16 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
-      const nextPlayer = s.players[nextIdx];
+      const nextPlayer = nextPlayers[nextIdx];
       set({
+        players: nextPlayers,
         currentPlayerIndex: nextIdx,
         roundNumber: nextRound,
         turnCount: s.turnCount + 1,
         activeFestival: nextFestival,
+        banksState: nextBanksState,
+        stocksState: nextStocksState,
+        marketHeadline: nextHeadline,
         phase: 'idle',
         doublesCount: 0,
         canRollAgain: false,
@@ -1594,6 +1727,154 @@ export const useGameStore = create<GameState>((set, get) => {
       broadcastSync();
     },
 
+    depositToBank: (bankId, amount) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      const bank = BANKS.find((b) => b.id === bankId);
+      if (!player || !bank || amount <= 0 || player.cash < amount) return;
+      if (s.banksState[bankId]?.collapsed) {
+        pushLog('💥', `${bank.name} ล้มละลายอยู่ ฝากเงินไม่ได้!`, true);
+        return;
+      }
+
+      set((cur) => ({
+        players: cur.players.map((p) => {
+          if (p.id !== player.id) return p;
+          const prev = p.deposits?.[bankId] || 0;
+          return {
+            ...p,
+            cash: p.cash - amount,
+            deposits: { ...(p.deposits || {}), [bankId]: prev + amount },
+          };
+        }),
+      }));
+      recordTransaction(player.id, -amount, bank.emoji, `ฝากเงิน ${bank.name}`, bank.name);
+      emitCashTransfer(player.id, 'bank', amount, `ฝาก ${bank.name}`);
+      sound.playCash();
+      pushLog(bank.emoji, `${player.name} ฝากเงิน ${formatBaht(amount)} ที่ ${bank.name} (ดอก +${Math.round(bank.interestRate * 100)}%/รอบ)`, true);
+      broadcastSync();
+    },
+
+    withdrawFromBank: (bankId, amount) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      const bank = BANKS.find((b) => b.id === bankId);
+      const currentDep = player?.deposits?.[bankId] || 0;
+      if (!player || !bank || currentDep <= 0 || s.banksState[bankId]?.collapsed) return;
+
+      const withdraw = Math.min(amount, currentDep);
+      set((cur) => ({
+        players: cur.players.map((p) => {
+          if (p.id !== player.id) return p;
+          const nextDep = { ...(p.deposits || {}), [bankId]: currentDep - withdraw };
+          if (nextDep[bankId] <= 0) delete nextDep[bankId];
+          return { ...p, cash: p.cash + withdraw, deposits: nextDep };
+        }),
+      }));
+      recordTransaction(player.id, withdraw, bank.emoji, `ถอนเงินจาก ${bank.name}`, bank.name);
+      emitCashTransfer('bank', player.id, withdraw, `ถอน ${bank.name}`);
+      sound.playCash();
+      pushLog('💵', `${player.name} ถอนเงิน ${formatBaht(withdraw)} จาก ${bank.name}`, true);
+      broadcastSync();
+      if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
+        scheduleAutoNextTurn(900);
+      }
+    },
+
+    buyStock: (stockId, shares) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      const st = STOCKS.find((x) => x.id === stockId);
+      const price = s.stocksState[stockId]?.price ?? st?.initialPrice ?? 0;
+      const cost = price * shares;
+      if (!player || !st || shares <= 0 || player.cash < cost) return;
+
+      set((cur) => ({
+        players: cur.players.map((p) => {
+          if (p.id !== player.id) return p;
+          const prev = p.stocks?.[stockId] || { shares: 0, avgCost: 0 };
+          const totalShares = prev.shares + shares;
+          const newAvg = Math.round((prev.shares * prev.avgCost + cost) / totalShares);
+          return {
+            ...p,
+            cash: p.cash - cost,
+            stocks: { ...(p.stocks || {}), [stockId]: { shares: totalShares, avgCost: newAvg } },
+          };
+        }),
+      }));
+      recordTransaction(player.id, -cost, st.emoji, `ซื้อหุ้น ${st.symbol} (${shares} หุ้น @ ${formatBaht(price)})`, 'ตลาดหุ้น');
+      emitCashTransfer(player.id, 'bank', cost, `ซื้อ ${st.symbol}`);
+      sound.playCash();
+      pushLog('📈', `${player.name} ซื้อหุ้น ${st.symbol} ${shares} หุ้น (${formatBaht(cost)})`, true);
+      broadcastSync();
+    },
+
+    sellStock: (stockId, shares) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      const st = STOCKS.find((x) => x.id === stockId);
+      const holding = player?.stocks?.[stockId];
+      if (!player || !st || !holding || holding.shares <= 0) return;
+
+      const sellQty = Math.min(shares, holding.shares);
+      const price = s.stocksState[stockId]?.price ?? st.initialPrice;
+      const revenue = price * sellQty;
+      const pnl = (price - holding.avgCost) * sellQty;
+
+      set((cur) => ({
+        players: cur.players.map((p) => {
+          if (p.id !== player.id) return p;
+          const nextStocks = { ...(p.stocks || {}) };
+          const left = holding.shares - sellQty;
+          if (left <= 0) delete nextStocks[stockId];
+          else nextStocks[stockId] = { ...holding, shares: left };
+          return { ...p, cash: p.cash + revenue, stocks: nextStocks };
+        }),
+      }));
+      recordTransaction(
+        player.id,
+        revenue,
+        st.emoji,
+        `ขายหุ้น ${st.symbol} (${sellQty} หุ้น • ${pnl >= 0 ? `กำไร +${formatBaht(pnl)}` : `ขาดทุน ${formatBaht(pnl)}`})`,
+        'ตลาดหุ้น'
+      );
+      emitCashTransfer('bank', player.id, revenue, `ขาย ${st.symbol}`);
+      sound.playCash();
+      spawnCashPopup(player.name, revenue, `ขาย ${st.symbol}`);
+      pushLog('💹', `${player.name} ขายหุ้น ${st.symbol} รับ ${formatBaht(revenue)} (${pnl >= 0 ? '+' : ''}${formatBaht(pnl)})`, true);
+      broadcastSync();
+      if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
+        scheduleAutoNextTurn(900);
+      }
+    },
+
+    buyBusiness: (businessId) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      const biz = BUSINESSES.find((b) => b.id === businessId);
+      if (!player || !biz || player.cash < biz.cost) return;
+      if (player.businesses?.includes(businessId)) return;
+
+      set((cur) => ({
+        players: cur.players.map((p) =>
+          p.id === player.id
+            ? { ...p, cash: p.cash - biz.cost, businesses: [...(p.businesses || []), businessId] }
+            : p
+        ),
+      }));
+      recordTransaction(player.id, -biz.cost, biz.emoji, `เปิดธุรกิจ ${biz.name}`, 'ลงทุนธุรกิจ');
+      emitCashTransfer(player.id, 'bank', biz.cost, biz.name);
+      sound.playFanfare();
+      spawnCashPopup(player.name, -biz.cost, `เปิด ${biz.name}`);
+      pushLog(biz.emoji, `${player.name} เปิดกิจการ "${biz.name}"! รับกำไร +${formatBaht(biz.incomePerLap)} ทุกรอบ START!`, true);
+      broadcastSync();
+    },
+
     payBail: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
@@ -1762,6 +2043,19 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = s.players.find((p) => p.id === playerId);
       if (!player) return 0;
       let total = player.cash - player.loan;
+      // Add active bank deposits
+      for (const [bankId, amt] of Object.entries(player.deposits || {})) {
+        if (!s.banksState[bankId]?.collapsed) total += amt;
+      }
+      // Add stock portfolio value
+      for (const [stockId, h] of Object.entries(player.stocks || {})) {
+        total += h.shares * (s.stocksState[stockId]?.price ?? h.avgCost);
+      }
+      // Add owned businesses value
+      for (const bizId of player.businesses || []) {
+        const biz = BUSINESSES.find((b) => b.id === bizId);
+        if (biz) total += biz.cost;
+      }
       for (const [idStr, prop] of Object.entries(s.properties)) {
         if (prop.ownerId === playerId) {
           const tile = BOARD_TILES[Number(idStr)];

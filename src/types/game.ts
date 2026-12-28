@@ -56,6 +56,9 @@ export interface Player {
   getOutOfJailCards: number;
   bankrupt: boolean;
   unlockedTreasures: ColorGroup[];
+  deposits?: Record<string, number>; // bankId -> deposited Baht
+  stocks?: Record<string, { shares: number; avgCost: number }>; // stockId -> holdings
+  businesses?: string[]; // owned business IDs
 }
 
 export interface PropertyState {
@@ -141,6 +144,17 @@ export interface CashTransferEvent {
   toId: string;   // playerId | 'bank' | 'pot'
   amount: number;
   label?: string;
+}
+
+export interface BankRuntimeState {
+  collapsed: boolean;
+  reopenInRounds: number;
+}
+
+export interface StockRuntimeState {
+  price: number;
+  prevPrice: number;
+  history: number[];
 }
 
 export interface GameRules {

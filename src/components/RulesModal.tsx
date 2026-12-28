@@ -80,6 +80,16 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
                 </p>
               </div>
 
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-amber-900">💰 ฝากธนาคารกินดอก • เทรดหุ้น • ทำธุรกิจ</div>
+                <p className="text-slate-700">
+                  กดปุ่ม <b>ลงทุน</b> ด้านล่างเพื่อเลือก:
+                  <br />• <b>ฝากเงิน 4 ธนาคาร:</b> ดอกเบี้ยตั้งแต่ 5% (ปลอดภัย) ไปจนถึง <b>45%/รอบ</b> (แต่ธนาคารดอกโหดมีโอกาสล้มละลายเงินหาย!)
+                  <br />• <b>เทรดหุ้น &amp; คริปโต 5 ตัว:</b> ราคาขึ้นลงทุกรอบ ซื้อถูกขายแพงทำกำไร
+                  <br />• <b>เปิดธุรกิจส่วนตัว:</b> รับรายได้ทุกครั้งที่ผ่าน START
+                </p>
+              </div>
+
               <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 space-y-1">
                 <div className="font-extrabold text-indigo-900">🚔 การติดคุก &amp; ออกจากคุก</div>
                 <p className="text-slate-700">
@@ -133,6 +143,16 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
 
           {tab === 'bank' && (
             <>
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-amber-900">💰 ฝากธนาคารกินดอก • เทรดหุ้น • ทำธุรกิจ</div>
+                <p className="text-slate-700">
+                  กดปุ่ม <b>ลงทุน</b> ด้านล่างเพื่อเลือก:
+                  <br />• <b>ฝากเงิน 4 ธนาคาร:</b> ดอกเบี้ยตั้งแต่ 5% (ปลอดภัย) ไปจนถึง <b>45%/รอบ</b> (แต่ธนาคารดอกโหดมีโอกาสล้มละลายเงินหาย!)
+                  <br />• <b>เทรดหุ้น &amp; คริปโต 5 ตัว:</b> ราคาขึ้นลงทุกรอบ ซื้อถูกขายแพงทำกำไร
+                  <br />• <b>เปิดธุรกิจส่วนตัว:</b> รับรายได้ทุกครั้งที่ผ่าน START
+                </p>
+              </div>
+
               <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 space-y-1">
                 <div className="font-extrabold text-indigo-900">🏦 กู้เงินธนาคารฉุกเฉิน</div>
                 <p className="text-slate-700">

@@ -24,9 +24,9 @@ import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
 import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
+import { FinanceModal } from './FinanceModal';
 import { LedgerModal } from './LedgerModal';
 import {
-  BankModal,
   BuildPromptModal,
   DeedsWalletModal,
   EventCardModal,
@@ -506,7 +506,7 @@ export const GameHUD: React.FC = () => {
                 className="py-1.5 rounded-xl bg-amber-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
               >
                 <Landmark className="w-4 h-4" />
-                ธนาคาร
+                ลงทุน
               </button>
               <button
                 onClick={() => setOpenModal('ledger')}
@@ -546,7 +546,7 @@ export const GameHUD: React.FC = () => {
       <BuildPromptModal />
       <EventCardModal />
       <TileDeedModal />
-      <BankModal open={openModal === 'bank'} onClose={() => setOpenModal('none')} />
+      <FinanceModal open={openModal === 'bank'} onClose={() => setOpenModal('none')} />
       <DeedsWalletModal open={openModal === 'deeds'} onClose={() => setOpenModal('none')} />
       <LedgerModal open={openModal === 'ledger'} onClose={() => setOpenModal('none')} />
       <TreasuresModal open={openModal === 'treasures'} onClose={() => setOpenModal('none')} />
