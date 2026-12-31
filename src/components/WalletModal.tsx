@@ -369,6 +369,12 @@ export const WalletModal: React.FC<{
                 </button>
               </div>
 
+              {bankMode === 'deposit' && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-800">
+                  💹 ดอกเบี้ยเงินฝากรายรอบจะทบต้นเข้าบัญชีธนาคารโดยตรงทุกรอบ!
+                </div>
+              )}
+
               {bankMode === 'loan' && (
                 <div className={`px-3 py-1.5 rounded-xl border text-[10.5px] font-black ${creditInfo.badgeBg}`}>
                   📊 เครดิตบูโรของคุณ: {creditScore} ({creditInfo.grade}) — {creditInfo.label}
@@ -553,6 +559,9 @@ export const WalletModal: React.FC<{
                       {marketHeadline}
                     </div>
                   )}
+                  <div className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-800">
+                    💵 ปันผลรายรอบเข้ากระเป๋าเงินสดโดยตรง: กองทุน +5% • หุ้น +3% • คริปโต +1.5%/รอบ
+                  </div>
                   <div className="flex gap-1 overflow-x-auto pb-0.5 no-scrollbar">
                     {(
                       [

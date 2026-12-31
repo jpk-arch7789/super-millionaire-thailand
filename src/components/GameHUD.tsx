@@ -47,6 +47,7 @@ const REACTIONS = [
 export const GameHUD: React.FC = () => {
   const {
     players,
+    rules,
     currentPlayerIndex,
     roundNumber,
     turnCount,
@@ -218,7 +219,7 @@ export const GameHUD: React.FC = () => {
               <div className="absolute right-0 top-10 w-44 bg-white rounded-2xl border-2 border-sky-300 shadow-2xl p-2 space-y-1.5 z-40 text-xs">
                 <div className="text-[10px] font-black text-slate-500 px-1 flex justify-between">
                   <span>รอบ {roundNumber}</span>
-                  <span>ตา {turnCount}/{nextEndgameVoteTurn}</span>
+                  <span>{rules.unlimitedRounds ? '♾️ ไม่จำกัดรอบ' : `ตา ${turnCount}/${nextEndgameVoteTurn}`}</span>
                 </div>
 
                 {/* Mini Camera Zoom Row */}

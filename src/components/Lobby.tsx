@@ -451,6 +451,15 @@ export const Lobby: React.FC = () => {
                     />
                     <span>🃏 มินิเกมไพ่แคง 52 ใบเมื่อตก 4 มุม (ชนะรับคนละ 10K!)</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={rules.unlimitedRounds}
+                      onChange={(e) => setRules({ unlimitedRounds: e.target.checked })}
+                      className="accent-sky-500 w-4 h-4"
+                    />
+                    <span>♾️ เล่นแบบไม่จำกัดรอบ (ปิดโหวตจบเกมตาที่ 150)</span>
+                  </label>
                 </div>
               </div>
             )}

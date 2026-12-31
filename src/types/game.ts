@@ -251,4 +251,5 @@ export interface GameRules {
   allowBuildWithoutMonopoly: boolean;
   enableElection: boolean;
   enableKangMinigame: boolean;
+  unlimitedRounds: boolean;
 }
