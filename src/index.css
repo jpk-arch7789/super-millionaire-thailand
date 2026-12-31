@@ -2,6 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Mali', cursive, sans-serif;
+  }
+}
+
+.kawaii-stroke {
+  -webkit-text-stroke: 2.5px #3b2314;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #3b2314;
+}
+
+.kawaii-stroke-sm {
+  -webkit-text-stroke: 1.5px #1e3a8a;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 0 #1e3a8a;
+}
+
 @layer utilities {
   .no-scrollbar::-webkit-scrollbar {
     display: none;

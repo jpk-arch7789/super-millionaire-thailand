@@ -504,10 +504,57 @@ export const useGameStore = create<GameState>((set, get) => {
     const durianBonus = player.careerId === 'durian_king' ? 5000 : 0;
     const travelPolicyBonus = s.activePolicy?.effectType === 'start_bonus' ? 10000 : 0;
 
-    // Bank deposit interest (compounds into bank accounts) & stock/business dividends (paid to cash)
-    // are now processed cleanly per full round in endTurn()!
+    // 1. Bank Deposit Interest -> compounds directly into each Bank Account on completing 1 lap to START!
     const deposits = { ...(player.deposits || {}) };
-    const totalGain = baseBonus + treasureBonus + treasureHunterBonus + pilotBonus + durianBonus + travelPolicyBonus;
+    const extraBankerRate =
+      (player.careerId === 'banker' || player.careerId === 'whitehat' ? 0.05 : 0) +
+      (s.activePolicy?.effectType === 'deposit_bonus' ? 0.1 : 0);
+    let depositInterest = 0;
+    for (const bank of BANKS) {
+      const depAmt = deposits[bank.id] || 0;
+      if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
+        const interest = Math.round(depAmt * (bank.interestRate + extraBankerRate));
+        if (interest > 0) {
+          deposits[bank.id] = depAmt + interest;
+          depositInterest += interest;
+        }
+      }
+    }
+
+    // 2. Stock / Fund / Crypto Dividends -> directly into Cash Wallet on completing 1 lap to START!
+    let stockDividend = 0;
+    for (const [stockId, holding] of Object.entries(player.stocks || {})) {
+      if (!holding || holding.shares <= 0) continue;
+      const stCfg = STOCKS.find((x) => x.id === stockId);
+      const curPrice = s.stocksState[stockId]?.price ?? stCfg?.initialPrice ?? 0;
+      const divRate = stCfg?.category === 'fund' ? 0.05 : stCfg?.category === 'stock' ? 0.03 : 0.015;
+      stockDividend += Math.round(holding.shares * curPrice * divRate);
+    }
+
+    // 3. Business Profits -> directly into Cash Wallet on completing 1 lap to START!
+    let businessIncome = 0;
+    if ((player.dividendFrozenRounds || 0) <= 0) {
+      for (const bizId of player.businesses || []) {
+        const biz = BUSINESSES.find((b) => b.id === bizId);
+        if (biz) businessIncome += biz.incomePerLap;
+      }
+      if (player.careerId === 'programmer' && businessIncome > 0) {
+        businessIncome = Math.round(businessIncome * 1.15);
+      }
+      if (s.activePolicy?.effectType === 'business_bonus' && businessIncome > 0) {
+        businessIncome = Math.round(businessIncome * 1.25);
+      }
+    }
+
+    const totalGain =
+      baseBonus +
+      treasureBonus +
+      treasureHunterBonus +
+      pilotBonus +
+      durianBonus +
+      travelPolicyBonus +
+      stockDividend +
+      businessIncome;
 
     // Process Bank-Specific Loans & 4 Distinct Debt Collection Styles + Credit Bureau!
     const existingLoans: BankLoanRecord[] = [...(player.bankLoans || [])];
@@ -644,6 +691,15 @@ export const useGameStore = create<GameState>((set, get) => {
     }));
 
     recordTransaction(playerId, baseBonus + treasureBonus + pilotBonus + durianBonus, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
+    if (depositInterest > 0) {
+      recordTransaction(playerId, depositInterest, '💹', 'ดอกเบี้ยเงินฝากทบต้นเข้าบัญชีธนาคาร (ครบ 1 รอบ)', 'บัญชีธนาคาร');
+    }
+    if (stockDividend > 0) {
+      recordTransaction(playerId, stockDividend, '📈', 'ปันผลหุ้น/กองทุนเข้ากระเป๋า (ครบ 1 รอบ)', 'ตลาดหุ้น');
+    }
+    if (businessIncome > 0) {
+      recordTransaction(playerId, businessIncome, '🏪', 'กำไรธุรกิจเข้ากระเป๋า (ครบ 1 รอบ)', 'ธุรกิจ');
+    }
     if (loanInterest > 0) {
       recordTransaction(playerId, -loanInterest, '🏦', 'หักดอกเบี้ยเงินกู้ธนาคาร', 'ธนาคาร');
     }
@@ -651,7 +707,15 @@ export const useGameStore = create<GameState>((set, get) => {
     sound.playCash();
     emitCashTransfer('bank', playerId, totalGain, 'ผ่าน START');
     spawnCashPopup(player.name, totalGain - loanInterest, exactLanding ? 'โบนัส START!' : 'ผ่าน START');
-    pushLog('🏁', `${player.name} ผ่าน START รับ ${formatBaht(totalGain)}`, true);
+    pushLog(
+      '🏁',
+      `${player.name} ผ่าน START รับ ${formatBaht(totalGain)}${
+        depositInterest > 0 ? ` • ดอกเบี้ยเข้าบัญชี +${formatBaht(depositInterest)}` : ''
+      }${stockDividend > 0 ? ` • ปันผลหุ้น +${formatBaht(stockDividend)}` : ''}${
+        businessIncome > 0 ? ` • ธุรกิจ +${formatBaht(businessIncome)}` : ''
+      }`,
+      true
+    );
   };
 
   const movePlayerStepByStep = (playerId: string, steps: number, collectStart = true) => {
@@ -1958,74 +2022,6 @@ export const useGameStore = create<GameState>((set, get) => {
           }
         }
         nextBanksState = updatedBanks;
-
-        // 3. Per-Round Compounding Bank Interest (directly into each bank account!)
-        //    AND Per-Round Stock/Fund Dividends + Business Profits (directly into Cash Wallet!)
-        nextPlayers = nextPlayers.map((p) => {
-          if (p.bankrupt) return p;
-
-          // 3a. Bank Deposit Interest -> compounds directly into p.deposits[bankId]!
-          const nextDeposits = { ...(p.deposits || {}) };
-          const extraBankerRate =
-            (p.careerId === 'banker' || p.careerId === 'whitehat' ? 0.05 : 0) +
-            (nextPolicy?.effectType === 'deposit_bonus' ? 0.1 : 0);
-          let totalBankInterest = 0;
-          for (const bank of BANKS) {
-            const depAmt = nextDeposits[bank.id] || 0;
-            if (depAmt > 0 && !updatedBanks[bank.id]?.collapsed) {
-              const interest = Math.round(depAmt * (bank.interestRate + extraBankerRate));
-              if (interest > 0) {
-                nextDeposits[bank.id] = depAmt + interest;
-                totalBankInterest += interest;
-              }
-            }
-          }
-          if (totalBankInterest > 0) {
-            recordTransaction(p.id, totalBankInterest, '💹', `ดอกเบี้ยรายรอบทบต้นเข้าบัญชีธนาคาร`, 'บัญชีธนาคาร');
-          }
-
-          // 3b. Stock/Fund/Crypto Dividends -> directly into Cash Wallet!
-          let stockDividend = 0;
-          for (const [stockId, holding] of Object.entries(p.stocks || {})) {
-            if (!holding || holding.shares <= 0) continue;
-            const stCfg = STOCKS.find((x) => x.id === stockId);
-            const curPrice = updatedStocks[stockId]?.price ?? stCfg?.initialPrice ?? 0;
-            const divRate = stCfg?.category === 'fund' ? 0.05 : stCfg?.category === 'stock' ? 0.03 : 0.015;
-            stockDividend += Math.round(holding.shares * curPrice * divRate);
-          }
-
-          // 3c. Business Profits -> directly into Cash Wallet!
-          let businessProfit = 0;
-          if ((p.dividendFrozenRounds || 0) <= 0) {
-            for (const bizId of p.businesses || []) {
-              const biz = BUSINESSES.find((b) => b.id === bizId);
-              if (biz) businessProfit += biz.incomePerLap;
-            }
-            if (p.careerId === 'programmer' && businessProfit > 0) {
-              businessProfit = Math.round(businessProfit * 1.15);
-            }
-            if (nextPolicy?.effectType === 'business_bonus' && businessProfit > 0) {
-              businessProfit = Math.round(businessProfit * 1.25);
-            }
-          }
-
-          const totalWalletDiv = stockDividend + businessProfit;
-          if (stockDividend > 0) {
-            recordTransaction(p.id, stockDividend, '📈', `ปันผลหุ้น/กองทุนรายรอบเข้ากระเป๋า`, 'ตลาดหุ้น');
-          }
-          if (businessProfit > 0) {
-            recordTransaction(p.id, businessProfit, '🏪', `กำไรธุรกิจรายรอบเข้ากระเป๋า`, 'ธุรกิจ');
-          }
-          if (totalWalletDiv > 0) {
-            emitCashTransfer('bank', p.id, totalWalletDiv, 'ปันผลรายรอบ');
-          }
-
-          return {
-            ...p,
-            deposits: nextDeposits,
-            cash: p.cash + totalWalletDiv,
-          };
-        });
       }
 
       if (wrappedRound && s.rules.enableFestivals) {

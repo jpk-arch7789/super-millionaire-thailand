@@ -177,7 +177,7 @@ export const GameHUD: React.FC = () => {
                     active ? 'ring-2 ring-amber-400' : ''
                   } ${p.bankrupt ? 'opacity-40 grayscale' : ''}`}
                 >
-                  <ChibiAvatar token={p.token} color={p.color} size={20} className="shrink-0" />
+                  <ChibiAvatar token={p.token} color={p.color} size={24} className="shrink-0" />
                   <div className="text-left leading-none">
                     <div className="flex items-center gap-0.5 text-[9px] font-black text-slate-900">
                       <span className="truncate max-w-[44px]">{p.name}</span>

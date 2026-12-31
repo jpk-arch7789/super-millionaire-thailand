@@ -3,88 +3,28 @@ import { TokenStyle } from '../types/game';
 
 interface ChibiAvatarProps {
   token: TokenStyle;
-  color: string;
+  color?: string;
   size?: number;
   className?: string;
 }
 
-interface ChibiTheme {
-  bg1: string;
-  bg2: string;
-  hair: string;
-  hairShine: string;
-  shirt: string;
-  shirtAccent: string;
-  eyeColor: string;
-  style: 'boy_cap' | 'girl_pigtails' | 'boy_glasses' | 'girl_crown' | 'cat_hoodie' | 'star_beret';
-}
+const OUTLINE = '#5A3825';
 
-const CHIBI_THEMES: Record<TokenStyle, ChibiTheme> = {
-  tuktuk: {
-    bg1: '#DBEAFE',
-    bg2: '#93C5FD',
-    hair: '#334155',
-    hairShine: '#64748B',
-    shirt: '#2563EB',
-    shirtAccent: '#FACC15',
-    eyeColor: '#1E3A8A',
-    style: 'boy_cap',
-  },
-  elephant: {
-    bg1: '#FCE7F3',
-    bg2: '#F9A8D4',
-    hair: '#6B3E26',
-    hairShine: '#A16207',
-    shirt: '#EC4899',
-    shirtAccent: '#FEF08A',
-    eyeColor: '#831843',
-    style: 'girl_pigtails',
-  },
-  longtail: {
-    bg1: '#D1FAE5',
-    bg2: '#6EE7B7',
-    hair: '#422006',
-    hairShine: '#78350F',
-    shirt: '#10B981',
-    shirtAccent: '#FFFFFF',
-    eyeColor: '#065F46',
-    style: 'boy_glasses',
-  },
-  chada: {
-    bg1: '#FEF3C7',
-    bg2: '#FDE047',
-    hair: '#4A1D1F',
-    hairShine: '#9A3412',
-    shirt: '#F59E0B',
-    shirtAccent: '#FFFBEB',
-    eyeColor: '#7C2D12',
-    style: 'girl_crown',
-  },
-  coconut: {
-    bg1: '#EDE9FE',
-    bg2: '#C4B5FD',
-    hair: '#1E1B4B',
-    hairShine: '#4338CA',
-    shirt: '#8B5CF6',
-    shirtAccent: '#FDE047',
-    eyeColor: '#312E81',
-    style: 'cat_hoodie',
-  },
-  star: {
-    bg1: '#FFE4E6',
-    bg2: '#FDA4AF',
-    hair: '#7F1D1D',
-    hairShine: '#DC2626',
-    shirt: '#EF4444',
-    shirtAccent: '#FEF08A',
-    eyeColor: '#7F1D1D',
-    style: 'star_beret',
-  },
+const PEDESTAL_COLORS: Record<TokenStyle, { top: string; side: string; shine: string }> = {
+  tuktuk: { top: '#FF5A5F', side: '#C81E2B', shine: '#FF9EA2' },   // Red (Cat)
+  elephant: { top: '#3B9EFF', side: '#1D63C8', shine: '#93CCFF' }, // Blue (Bear)
+  longtail: { top: '#65D63E', side: '#3B991C', shine: '#AEF096' }, // Green (Bunny)
+  chada: { top: '#FFA424', side: '#D96B00', shine: '#FFD18A' },    // Orange (Panda)
+  coconut: { top: '#B455FF', side: '#7A23C8', shine: '#DCA6FF' },  // Purple (Chick)
+  star: { top: '#FF70B8', side: '#D13684', shine: '#FFB5DA' },     // Pink (Dino)
 };
 
-export const ChibiAvatar: React.FC<ChibiAvatarProps> = ({ token, color, size = 44, className = '' }) => {
-  const t = CHIBI_THEMES[token] || CHIBI_THEMES.tuktuk;
-  const gradId = `cg-${token}-${size}`;
+export const ChibiAvatar: React.FC<ChibiAvatarProps> = ({
+  token,
+  size = 44,
+  className = '',
+}) => {
+  const ped = PEDESTAL_COLORS[token] || PEDESTAL_COLORS.tuktuk;
 
   return (
     <svg
@@ -94,124 +34,198 @@ export const ChibiAvatar: React.FC<ChibiAvatarProps> = ({ token, color, size = 4
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
+      style={{ overflow: 'visible' }}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={t.bg1} />
-          <stop offset="100%" stopColor={t.bg2} />
-        </linearGradient>
-      </defs>
+      {/* Ground drop shadow */}
+      <ellipse cx="50" cy="92" rx="34" ry="6" fill="rgba(45,25,10,0.2)" />
 
-      {/* Glossy pastel badge */}
-      <circle cx="50" cy="50" r="46" fill={`url(#${gradId})`} stroke={color} strokeWidth="5" />
-      <ellipse cx="36" cy="22" rx="20" ry="9" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 36 22)" />
-
-      {/* Pigtails (back layer) */}
-      {t.style === 'girl_pigtails' && (
-        <g>
-          <circle cx="20" cy="46" r="12" fill={t.hair} stroke="#1E293B" strokeWidth="2.4" />
-          <circle cx="80" cy="46" r="12" fill={t.hair} stroke="#1E293B" strokeWidth="2.4" />
-          <circle cx="24" cy="38" r="4" fill="#FACC15" stroke="#1E293B" strokeWidth="1.6" />
-          <circle cx="76" cy="38" r="4" fill="#FACC15" stroke="#1E293B" strokeWidth="1.6" />
-        </g>
-      )}
-
-      {/* Cat Hoodie Ears (back layer) */}
-      {t.style === 'cat_hoodie' && (
-        <g>
-          <path d="M22 36 L18 14 L38 24 Z" fill={t.shirt} stroke="#1E293B" strokeWidth="2.4" strokeLinejoin="round" />
-          <path d="M24 31 L22 19 L34 25 Z" fill="#FBCFE8" />
-          <path d="M78 36 L82 14 L62 24 Z" fill={t.shirt} stroke="#1E293B" strokeWidth="2.4" strokeLinejoin="round" />
-          <path d="M76 31 L78 19 L66 25 Z" fill="#FBCFE8" />
-        </g>
-      )}
-
-      {/* Back Hair Volume */}
-      <ellipse cx="50" cy="46" rx="28" ry="27" fill={t.hair} stroke="#1E293B" strokeWidth="2.4" />
-
-      {/* Cute Chibi Torso & Collar */}
+      {/* Glossy 3D Round Pedestal */}
       <path
-        d="M27 89 C27 68, 73 68, 73 89 Z"
-        fill={t.shirt}
-        stroke="#1E293B"
-        strokeWidth="2.5"
-      />
-      <path d="M40 72 L50 82 L60 72" fill={t.shirtAccent} stroke="#1E293B" strokeWidth="2" strokeLinejoin="round" />
-
-      {/* Cute Tiny Hands */}
-      <circle cx="28" cy="79" r="6" fill="#FFE5CC" stroke="#1E293B" strokeWidth="2.2" />
-      <circle cx="72" cy="79" r="6" fill="#FFE5CC" stroke="#1E293B" strokeWidth="2.2" />
-
-      {/* Chibi Round Squishy Face */}
-      <ellipse cx="50" cy="50" rx="23" ry="21" fill="#FFE5CC" stroke="#1E293B" strokeWidth="2.5" />
-
-      {/* Front Fluffy Bangs */}
-      <path
-        d="M26 46 C27 25, 73 25, 74 46 C68 38, 62 37, 57 42 C53 34, 46 34, 42 42 C37 37, 31 38, 26 46 Z"
-        fill={t.hair}
-        stroke="#1E293B"
-        strokeWidth="2.2"
+        d="M 18 76 L 18 84 C 18 90.5 32.3 95 50 95 C 67.7 95 82 90.5 82 84 L 82 76 Z"
+        fill={ped.side}
+        stroke={OUTLINE}
+        strokeWidth="3.2"
         strokeLinejoin="round"
       />
-      {/* Cute Hair Highlight */}
-      <path d="M36 33 Q44 29 52 33" stroke={t.hairShine} strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+      <ellipse
+        cx="50"
+        cy="76"
+        rx="32"
+        ry="10.5"
+        fill={ped.top}
+        stroke={OUTLINE}
+        strokeWidth="3.2"
+      />
+      <ellipse cx="38" cy="73.5" rx="12" ry="3.2" fill={ped.shine} opacity="0.65" />
 
-      {/* Big Kawaii Sparkling Anime Eyes */}
-      <g>
-        <ellipse cx="40" cy="52" rx="4.8" ry="5.8" fill={t.eyeColor} />
-        <ellipse cx="40" cy="54" rx="3.2" ry="2.2" fill="#FFFFFF" opacity="0.28" />
-        <circle cx="38.2" cy="49.8" r="2.1" fill="#FFFFFF" />
-        <circle cx="42" cy="53.5" r="1.1" fill="#FFFFFF" />
-
-        <ellipse cx="60" cy="52" rx="4.8" ry="5.8" fill={t.eyeColor} />
-        <ellipse cx="60" cy="54" rx="3.2" ry="2.2" fill="#FFFFFF" opacity="0.28" />
-        <circle cx="58.2" cy="49.8" r="2.1" fill="#FFFFFF" />
-        <circle cx="62" cy="53.5" r="1.1" fill="#FFFFFF" />
-      </g>
-
-      {/* Cute Glasses */}
-      {t.style === 'boy_glasses' && (
-        <g stroke="#1E293B" strokeWidth="2.2" fill="rgba(255,255,255,0.22)">
-          <circle cx="40" cy="52" r="7.5" />
-          <circle cx="60" cy="52" r="7.5" />
-          <line x1="47.5" y1="52" x2="52.5" y2="52" />
+      {/* 1. CALICO CAT (tuktuk) */}
+      {token === 'tuktuk' && (
+        <g>
+          {/* Tail */}
+          <path d="M 24 72 C 15 70 14 58 22 57" stroke={OUTLINE} strokeWidth="7" strokeLinecap="round" />
+          <path d="M 24 72 C 15 70 14 58 22 57" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+          {/* Body */}
+          <rect x="26" y="54" width="48" height="24" rx="12" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Ears */}
+          <path d="M 24 38 L 22 15 L 41 25 Z" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" strokeLinejoin="round" />
+          <path d="M 26.5 32 L 26 21 L 36 27 Z" fill="#FFC0CB" />
+          <path d="M 76 38 L 78 15 L 59 25 Z" fill="#C48450" stroke={OUTLINE} strokeWidth="3.2" strokeLinejoin="round" />
+          <path d="M 73.5 32 L 74 21 L 64 27 Z" fill="#FFC0CB" />
+          {/* Head */}
+          <ellipse cx="50" cy="43" rx="30" ry="23" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Calico forehead patch */}
+          <path d="M 52 21 C 66 21 76 29 77 38 C 66 39 58 32 52 21 Z" fill="#C48450" />
+          {/* Whiskers */}
+          <path d="M 16 42 L 24 43 M 16 49 L 24 48 M 84 42 L 76 43 M 84 49 L 76 48" stroke={OUTLINE} strokeWidth="2.6" strokeLinecap="round" />
+          {/* Happy ^ ^ eyes */}
+          <path d="M 33 43 Q 38 37 43 43" stroke={OUTLINE} strokeWidth="3.2" strokeLinecap="round" fill="none" />
+          <path d="M 57 43 Q 62 37 67 43" stroke={OUTLINE} strokeWidth="3.2" strokeLinecap="round" fill="none" />
+          {/* Cheeks */}
+          <ellipse cx="30" cy="49" rx="5" ry="3" fill="#FFA6B8" opacity="0.85" />
+          <ellipse cx="70" cy="49" rx="5" ry="3" fill="#FFA6B8" opacity="0.85" />
+          {/* Cute open mouth */}
+          <path d="M 45 48 Q 50 56 55 48 Z" fill="#FF7B93" stroke={OUTLINE} strokeWidth="2.4" strokeLinejoin="round" />
+          {/* Red Collar & Gold Bell */}
+          <path d="M 31 61 Q 50 67 69 61" stroke="#E63946" strokeWidth="6" strokeLinecap="round" />
+          <circle cx="50" cy="66" r="6" fill="#FFD13B" stroke={OUTLINE} strokeWidth="2.6" />
+          <line x1="50" y1="67" x2="50" y2="71" stroke={OUTLINE} strokeWidth="2.2" strokeLinecap="round" />
         </g>
       )}
 
-      {/* Rosy Blush Cheeks */}
-      <ellipse cx="32.5" cy="58" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.55" />
-      <ellipse cx="67.5" cy="58" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.55" />
-
-      {/* Happy Cat-Like Kawaii Smile */}
-      <path d="M45.5 60 Q50 65.5 54.5 60" stroke="#9F1239" strokeWidth="2.5" strokeLinecap="round" fill="none" />
-
-      {/* Boy Cap */}
-      {t.style === 'boy_cap' && (
+      {/* 2. BROWN BEAR (elephant) */}
+      {token === 'elephant' && (
         <g>
-          <path d="M25 34 C28 16, 72 16, 75 34 Z" fill="#2563EB" stroke="#1E293B" strokeWidth="2.4" />
-          <path d="M22 34 Q50 28 82 35 Q68 39 22 34 Z" fill="#FACC15" stroke="#1E293B" strokeWidth="2.2" />
+          {/* Ears */}
+          <circle cx="27" cy="24" r="10.5" fill="#B57B4C" stroke={OUTLINE} strokeWidth="3.2" />
+          <circle cx="27" cy="24" r="5" fill="#E8B88C" />
+          <circle cx="73" cy="24" r="10.5" fill="#B57B4C" stroke={OUTLINE} strokeWidth="3.2" />
+          <circle cx="73" cy="24" r="5" fill="#E8B88C" />
+          {/* Body */}
+          <rect x="26" y="54" width="48" height="24" rx="13" fill="#B57B4C" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Head */}
+          <ellipse cx="50" cy="42" rx="29" ry="24" fill="#B57B4C" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Snout */}
+          <ellipse cx="50" cy="48" rx="11" ry="8" fill="#F2D0AE" />
+          <ellipse cx="50" cy="45" rx="4" ry="2.8" fill={OUTLINE} />
+          <path d="M 45 50 Q 50 54 55 50" stroke={OUTLINE} strokeWidth="2.5" strokeLinecap="round" fill="none" />
+          {/* Shiny eyes */}
+          <circle cx="37" cy="41" r="4.2" fill={OUTLINE} />
+          <circle cx="35.6" cy="39.5" r="1.5" fill="#FFFFFF" />
+          <circle cx="63" cy="41" r="4.2" fill={OUTLINE} />
+          <circle cx="61.6" cy="39.5" r="1.5" fill="#FFFFFF" />
+          {/* Cheeks */}
+          <ellipse cx="29" cy="48" rx="5" ry="3.2" fill="#FF9AA2" opacity="0.85" />
+          <ellipse cx="71" cy="48" rx="5" ry="3.2" fill="#FF9AA2" opacity="0.85" />
+          {/* Red Bowtie */}
+          <path d="M 50 64 L 38 58 L 38 70 Z M 50 64 L 62 58 L 62 70 Z" fill="#EF4444" stroke={OUTLINE} strokeWidth="2.5" strokeLinejoin="round" />
+          <circle cx="50" cy="64" r="3.6" fill="#FF6B6B" stroke={OUTLINE} strokeWidth="2.2" />
         </g>
       )}
 
-      {/* Golden Princess Crown */}
-      {t.style === 'girl_crown' && (
+      {/* 3. WHITE BUNNY WITH CARROT (longtail) */}
+      {token === 'longtail' && (
         <g>
+          {/* Bunny Ears */}
+          <ellipse cx="37" cy="20" rx="8" ry="17" transform="rotate(-12 37 20)" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          <ellipse cx="37" cy="21" rx="4" ry="10.5" transform="rotate(-12 37 21)" fill="#FFC0CB" />
+          <ellipse cx="62" cy="20" rx="8" ry="17" transform="rotate(14 62 20)" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          <ellipse cx="62" cy="21" rx="4" ry="10.5" transform="rotate(14 62 21)" fill="#FFC0CB" />
+          {/* Body */}
+          <rect x="28" y="55" width="44" height="23" rx="12" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Head */}
+          <ellipse cx="50" cy="45" rx="26" ry="21" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Winking Eyes */}
+          <circle cx="39" cy="44" r="4" fill={OUTLINE} />
+          <circle cx="37.7" cy="42.5" r="1.4" fill="#FFFFFF" />
+          <path d="M 56 44 L 63 41 M 56 44 L 63 47" stroke={OUTLINE} strokeWidth="2.8" strokeLinecap="round" />
+          {/* Cheeks & Mouth */}
+          <ellipse cx="31" cy="50" rx="4.8" ry="2.8" fill="#FFA6B8" opacity="0.85" />
+          <ellipse cx="69" cy="50" rx="4.8" ry="2.8" fill="#FFA6B8" opacity="0.85" />
+          <path d="M 46 49 Q 50 53 54 49" stroke={OUTLINE} strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          {/* Cute Carrot */}
+          <path d="M 43 60 Q 50 57 57 60 L 52 75 Q 50 77 48 75 Z" fill="#FF8C24" stroke={OUTLINE} strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M 50 59 L 47 53 M 50 59 L 53 53" stroke="#22C55E" strokeWidth="3" strokeLinecap="round" />
+        </g>
+      )}
+
+      {/* 4. PANDA WITH BAMBOO (chada) */}
+      {token === 'chada' && (
+        <g>
+          {/* Ears */}
+          <circle cx="27" cy="25" r="10" fill="#2D2A32" stroke={OUTLINE} strokeWidth="3" />
+          <circle cx="73" cy="25" r="10" fill="#2D2A32" stroke={OUTLINE} strokeWidth="3" />
+          {/* Body */}
+          <rect x="27" y="55" width="46" height="23" rx="12" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          <path d="M 27 61 L 40 61 L 40 73 L 27 73 Z" fill="#2D2A32" />
+          <path d="M 60 61 L 73 61 L 73 73 L 60 73 Z" fill="#2D2A32" />
+          {/* Head */}
+          <ellipse cx="50" cy="43" rx="29" ry="23" fill="#FFFFFF" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Panda eye patches */}
+          <ellipse cx="37" cy="43" rx="7.5" ry="6.2" transform="rotate(-15 37 43)" fill="#2D2A32" />
+          <ellipse cx="63" cy="43" rx="7.5" ry="6.2" transform="rotate(15 63 43)" fill="#2D2A32" />
+          <circle cx="38" cy="42" r="2.2" fill="#FFFFFF" />
+          <circle cx="62" cy="42" r="2.2" fill="#FFFFFF" />
+          {/* Cheeks & Mouth */}
+          <ellipse cx="28" cy="50" rx="4.8" ry="2.8" fill="#FFA6B8" opacity="0.85" />
+          <ellipse cx="72" cy="50" rx="4.8" ry="2.8" fill="#FFA6B8" opacity="0.85" />
+          <ellipse cx="50" cy="48" rx="3.4" ry="2.2" fill={OUTLINE} />
+          <path d="M 46 52 Q 50 55 54 52" stroke={OUTLINE} strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          {/* Bamboo */}
+          <rect x="46" y="56" width="8" height="20" rx="3" transform="rotate(-18 50 66)" fill="#65D63E" stroke={OUTLINE} strokeWidth="2.4" />
+          <rect x="47" y="58" width="7" height="17" rx="3" transform="rotate(22 50 66)" fill="#84E85A" stroke={OUTLINE} strokeWidth="2.4" />
+        </g>
+      )}
+
+      {/* 5. YELLOW CHICK (coconut) */}
+      {token === 'coconut' && (
+        <g>
+          {/* Head tuft */}
+          <path d="M 48 18 Q 50 9 54 17 Q 60 11 56 20" fill="#FFD93D" stroke={OUTLINE} strokeWidth="2.8" strokeLinejoin="round" />
+          {/* Waving Wing */}
+          <ellipse cx="77" cy="56" rx="9" ry="5.5" transform="rotate(-35 77 56)" fill="#FFD93D" stroke={OUTLINE} strokeWidth="3" />
+          {/* Chubby Chick Body+Head */}
+          <ellipse cx="50" cy="50" rx="28" ry="29" fill="#FFD93D" stroke={OUTLINE} strokeWidth="3.2" />
+          {/* Forehead shine */}
+          <ellipse cx="38" cy="30" rx="6" ry="3" transform="rotate(-25 38 30)" fill="#FFF4B0" opacity="0.8" />
+          {/* Happy ^ ^ eyes */}
+          <path d="M 33 43 Q 38 37 43 43" stroke={OUTLINE} strokeWidth="3.2" strokeLinecap="round" fill="none" />
+          <path d="M 57 43 Q 62 37 67 43" stroke={OUTLINE} strokeWidth="3.2" strokeLinecap="round" fill="none" />
+          {/* Cheeks */}
+          <ellipse cx="29" cy="49" rx="5" ry="3" fill="#FF9AA2" opacity="0.85" />
+          <ellipse cx="71" cy="49" rx="5" ry="3" fill="#FF9AA2" opacity="0.85" />
+          {/* Orange Beak */}
+          <ellipse cx="50" cy="50" rx="7" ry="5" fill="#FF8C24" stroke={OUTLINE} strokeWidth="2.5" />
+          <path d="M 45 50 Q 50 54 55 50" stroke={OUTLINE} strokeWidth="2.2" fill="none" />
+        </g>
+      )}
+
+      {/* 6. GREEN BABY DINO (star) */}
+      {token === 'star' && (
+        <g>
+          {/* Orange Spikes */}
+          <circle cx="58" cy="21" r="5" fill="#FFA424" stroke={OUTLINE} strokeWidth="2.6" />
+          <circle cx="69" cy="28" r="5" fill="#FFA424" stroke={OUTLINE} strokeWidth="2.6" />
+          <circle cx="76" cy="40" r="5" fill="#FFA424" stroke={OUTLINE} strokeWidth="2.6" />
+          <circle cx="77" cy="53" r="4.8" fill="#FFA424" stroke={OUTLINE} strokeWidth="2.6" />
+          {/* Body */}
           <path
-            d="M36 27 L39 14 L50 22 L61 14 L64 27 Z"
-            fill="#FACC15"
-            stroke="#92400E"
-            strokeWidth="2.2"
-            strokeLinejoin="round"
+            d="M 30 56 C 28 74 36 78 54 78 C 70 78 76 70 74 52 C 72 34 62 22 46 22 C 30 22 22 33 24 46 C 25 52 28 55 30 56 Z"
+            fill="#88E055"
+            stroke={OUTLINE}
+            strokeWidth="3.2"
           />
-          <circle cx="50" cy="23" r="2.5" fill="#EF4444" />
-        </g>
-      )}
-
-      {/* Cute Star Beret */}
-      {t.style === 'star_beret' && (
-        <g>
-          <ellipse cx="52" cy="24" rx="23" ry="10" fill="#EF4444" stroke="#1E293B" strokeWidth="2.3" transform="rotate(8 52 24)" />
-          <circle cx="64" cy="24" r="4" fill="#FACC15" stroke="#1E293B" strokeWidth="1.6" />
+          {/* Light Green Belly */}
+          <ellipse cx="42" cy="66" rx="11" ry="10" fill="#CCF59E" />
+          {/* Forehead shine */}
+          <ellipse cx="38" cy="30" rx="5.5" ry="2.8" transform="rotate(-22 38 30)" fill="#D9FFBA" opacity="0.85" />
+          {/* Shiny Eyes */}
+          <circle cx="34" cy="43" r="4" fill={OUTLINE} />
+          <circle cx="32.8" cy="41.6" r="1.4" fill="#FFFFFF" />
+          <circle cx="54" cy="44" r="4" fill={OUTLINE} />
+          <circle cx="52.8" cy="42.6" r="1.4" fill="#FFFFFF" />
+          {/* Pink Cheek & Cute Smile */}
+          <ellipse cx="62" cy="51" rx="5" ry="3" fill="#FFA6B8" opacity="0.85" />
+          <path d="M 38 49 Q 42 53 45 49 Q 48 53 51 49" stroke={OUTLINE} strokeWidth="2.3" strokeLinecap="round" fill="none" />
         </g>
       )}
     </svg>

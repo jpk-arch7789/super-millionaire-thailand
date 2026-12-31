@@ -8,12 +8,12 @@ import { RulesModal } from './RulesModal';
 import { WelcomeGuideModal } from './WelcomeGuideModal';
 
 const TOKENS: { id: TokenStyle; label: string; emoji: string }[] = [
-  { id: 'tuktuk', label: 'ตุ๊กตุ๊ก', emoji: '🛺' },
-  { id: 'elephant', label: 'ช้างน้อย', emoji: '🐘' },
-  { id: 'longtail', label: 'เรือหางยาว', emoji: '🛶' },
-  { id: 'chada', label: 'ชฎา', emoji: '👑' },
-  { id: 'coconut', label: 'มะพร้าว', emoji: '🥥' },
-  { id: 'star', label: 'ดาวทอง', emoji: '⭐' },
+  { id: 'tuktuk', label: 'น้องเหมียว', emoji: '🐱' },
+  { id: 'elephant', label: 'หมีน้อย', emoji: '🐻' },
+  { id: 'longtail', label: 'กระต่าย', emoji: '🐰' },
+  { id: 'chada', label: 'แพนด้า', emoji: '🐼' },
+  { id: 'coconut', label: 'ลูกเจี๊ยบ', emoji: '🐥' },
+  { id: 'star', label: 'ไดโนน้อย', emoji: '🦖' },
 ];
 
 const PLAYER_COLORS = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B', '#A855F7', '#EC4899'];
@@ -104,83 +104,105 @@ export const Lobby: React.FC = () => {
       className="h-dvh w-full overflow-y-auto overscroll-contain bg-gradient-to-b from-[#38BDF8] via-[#7DD3FC] to-[#4ADE80] text-slate-900 relative"
       style={{ backgroundImage: "url('/bg-thailand.jpg')", backgroundSize: 'cover', backgroundPosition: 'center' }}
     >
-      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8 bg-sky-900/25">
-        <div className="w-full max-w-md bg-white/95 border-4 border-white rounded-[32px] p-4 shadow-2xl space-y-3.5">
-          {/* Compact Header */}
-          <div className="text-center space-y-0.5 relative">
-            <button
-              onClick={() => setShowGuideModal(true)}
-              className="absolute right-0 top-0 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 border-2 border-white text-[11px] font-black text-slate-950 flex items-center gap-1 shadow active:scale-95 transition"
-            >
-              <BookOpen className="w-3 h-3" /> กติกา
-            </button>
-            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-800 text-[11px] font-bold">
-              <Sparkles className="w-3 h-3 text-amber-500" /> เกมกระดานน่ารัก • ท่องเที่ยวทั่วไทย
+      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3 py-3 pb-8 bg-sky-300/25">
+        <div className="w-full max-w-md space-y-3">
+          {/* Kawaii Pastel Cartoon Header (matches reference image #3!) */}
+          <div className="text-center space-y-1 relative pt-1">
+            <div className="flex items-center justify-end gap-1.5 mb-1">
+              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/95 border-2 border-sky-200 text-sky-800 text-[10.5px] font-bold shadow-sm">
+                <Sparkles className="w-3 h-3 text-amber-500" /> เกมกระดานน่ารัก
+              </div>
+              <button
+                onClick={() => setShowGuideModal(true)}
+                className="px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#FFE066] to-[#F59E0B] border-2 border-white text-[10.5px] font-bold text-slate-950 flex items-center gap-1 shadow active:scale-95"
+              >
+                <BookOpen className="w-3 h-3" /> กติกา
+              </button>
             </div>
-            <h1 className="text-3xl font-black tracking-tight text-[#1D3557] drop-shadow-sm">
-              👑 ซุปเปอร์เศรษฐี
-            </h1>
-            <p className="text-[11px] text-slate-600 font-medium">
+
+            <div className="flex items-center justify-center gap-1.5">
+              <span className="text-2xl -rotate-12 drop-shadow">🎲</span>
+              <h1 className="text-4xl font-bold tracking-tight kawaii-stroke leading-none">
+                <span className="text-[#38BDF8]">ซุปเปอร์</span>
+                <span className="text-[#FACC15]">เศรษฐี</span>
+              </h1>
+              <span className="text-2xl rotate-12 drop-shadow">🎲</span>
+            </div>
+
+            <div className="inline-block px-3.5 py-1 rounded-full bg-gradient-to-b from-[#A16207] to-[#78350F] border-2 border-[#FDE68A] text-amber-100 text-[10.5px] font-bold shadow">
               เบา ลื่น ประหยัดแบต • เซียมซี • หีบสมบัติ • กู้ธนาคารครบ
-            </p>
+            </div>
+
             {reconnectMessage && (
-              <div className="mt-2 px-3 py-1.5 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-800 text-xs font-bold animate-pulse">
+              <div className="mt-1.5 px-3 py-1.5 rounded-2xl bg-emerald-100 border-2 border-emerald-400 text-emerald-800 text-xs font-bold animate-pulse">
                 🔄 {reconnectMessage}
               </div>
             )}
           </div>
 
-          {/* Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
+          {/* Glossy Pastel Mode Switcher */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => setTab('local')}
-              className={`py-2 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition ${
-                tab === 'local' ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-600'
+              className={`py-2.5 rounded-full text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border-[3px] transition active:translate-y-0.5 ${
+                tab === 'local'
+                  ? 'bg-gradient-to-b from-[#FFE066] via-[#FACC15] to-[#F59E0B] border-white text-slate-950 shadow-[0_4px_0_#D97706]'
+                  : 'bg-white/95 border-sky-200 text-sky-900 shadow-[0_3px_0_#BAE6FD]'
               }`}
             >
               <Users className="w-4 h-4" /> เล่นทันที
             </button>
             <button
               onClick={() => setTab('online')}
-              className={`py-2 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition ${
-                tab === 'online' ? 'bg-emerald-500 text-white shadow' : 'text-slate-600'
+              className={`py-2.5 rounded-full text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border-[3px] transition active:translate-y-0.5 ${
+                tab === 'online'
+                  ? 'bg-gradient-to-b from-[#34D399] to-[#059669] border-white text-white shadow-[0_4px_0_#047857]'
+                  : 'bg-white/95 border-sky-200 text-sky-900 shadow-[0_3px_0_#BAE6FD]'
               }`}
             >
               <Wifi className="w-4 h-4" /> ออนไลน์กับเพื่อน
             </button>
           </div>
 
-          {/* Player Name & 6-Column Chibi Selector */}
-          <div className="space-y-2.5">
-            <input
-              type="text"
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              maxLength={16}
-              className="w-full px-3.5 py-2 rounded-xl bg-slate-100 border-2 border-slate-200 text-sm text-slate-900 font-bold focus:outline-none focus:border-sky-400"
-              placeholder="ตั้งชื่อเศรษฐีของคุณ..."
-            />
+          {/* Main Pastel Card Container */}
+          <div className="bg-white/95 border-[3px] border-sky-200 rounded-[28px] p-3.5 shadow-[0_6px_0_#93C5FD,0_14px_30px_rgba(14,165,233,0.2)] space-y-3">
+            {/* Player Name Input */}
+            <div className="relative flex items-center">
+              <span className="absolute left-3 text-lg">🏆</span>
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                maxLength={16}
+                className="w-full pl-10 pr-3.5 py-2 rounded-full bg-sky-50/80 border-2 border-sky-200 text-sm text-slate-900 font-bold focus:outline-none focus:border-amber-400"
+                placeholder="ตั้งชื่อเศรษฐีของคุณ..."
+              />
+            </div>
 
-            <div>
-              <div className="text-[11px] text-slate-600 font-bold mb-1">เลือกตัวละครน่ารัก</div>
-              <div className="grid grid-cols-6 gap-1.5">
+            {/* 6 Kawaii Animal Pawn Selector with Wooden Ribbon Header */}
+            <div className="relative pt-3">
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 px-3.5 py-0.5 rounded-full bg-gradient-to-b from-[#D97706] to-[#92400E] border-2 border-[#FDE68A] text-amber-50 text-[10.5px] font-bold shadow whitespace-nowrap z-10">
+                ⭐ เลือกตัวละครน่ารัก
+              </div>
+              <div className="grid grid-cols-6 gap-1 bg-sky-50/70 border-2 border-sky-100 rounded-2xl pt-4 pb-2 px-1.5">
                 {TOKENS.map((t, idx) => (
                   <button
                     key={t.id}
                     onClick={() => setSelectedToken(t.id)}
-                    className={`py-1.5 px-1 rounded-xl border-2 flex flex-col items-center transition ${
+                    className={`py-1 px-0.5 rounded-xl border-2 flex flex-col items-center transition ${
                       selectedToken === t.id
-                        ? 'bg-amber-100 border-amber-400 scale-105 shadow'
-                        : 'bg-slate-50 border-slate-200'
+                        ? 'bg-amber-100 border-amber-400 scale-105 shadow-md'
+                        : 'bg-white border-sky-100'
                     }`}
                   >
-                    <ChibiAvatar token={t.id} color={PLAYER_COLORS[idx % PLAYER_COLORS.length]} size={36} />
-                    <div className="text-[9px] font-bold text-slate-700 mt-0.5 truncate w-full text-center">{t.label}</div>
+                    <ChibiAvatar token={t.id} color={PLAYER_COLORS[idx % PLAYER_COLORS.length]} size={40} />
+                    <div className="text-[8.5px] font-bold text-slate-700 mt-0.5 truncate w-full text-center">
+                      {t.label}
+                    </div>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
 
           {/* 20-Map Selector (48 Tiles per Map!) */}
           <div className="bg-sky-50 border-2 border-sky-200 rounded-2xl p-2.5 space-y-2">
@@ -463,6 +485,7 @@ export const Lobby: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       </div>
