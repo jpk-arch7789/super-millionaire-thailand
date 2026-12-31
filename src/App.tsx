@@ -5,6 +5,7 @@ import { CareerWheelModal } from './components/CareerWheelModal';
 import { GameHUD } from './components/GameHUD';
 import { Lobby } from './components/Lobby';
 import { useGameStore } from './store/gameStore';
+import { fmtBaht } from './utils/format';
 
 export const App: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
@@ -19,6 +20,9 @@ export const App: React.FC = () => {
   const cardDraw = useGameStore((s) => s.cardDraw);
   const election = useGameStore((s) => s.election);
   const kangGame = useGameStore((s) => s.kangGame);
+  const hiloGame = useGameStore((s) => s.hiloGame);
+  const endgameVote = useGameStore((s) => s.endgameVote);
+  const getPlayerNetWorth = useGameStore((s) => s.getPlayerNetWorth);
   const winner = useGameStore((s) => s.winner);
   const leaveGame = useGameStore((s) => s.leaveGame);
 
@@ -40,7 +44,7 @@ export const App: React.FC = () => {
 
   // Smooth AI & Human Auto-Play Turn Controller
   useEffect(() => {
-    if (screen !== 'playing' || election || kangGame) return;
+    if (screen !== 'playing' || election || kangGame || hiloGame || endgameVote) return;
     const player = players[currentPlayerIndex];
     if (!player || player.bankrupt) return;
 
@@ -110,7 +114,7 @@ export const App: React.FC = () => {
         return () => clearTimeout(t);
       }
     }
-  }, [screen, election, kangGame, playMode, myPlayerId, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
+  }, [screen, election, kangGame, hiloGame, endgameVote, playMode, myPlayerId, currentPlayerIndex, phase, pendingPurchase, pendingBuild, activeCard, cardDraw, players]);
 
   if (screen === 'lobby') {
     return <Lobby />;
@@ -126,17 +130,34 @@ export const App: React.FC = () => {
       <GameHUD />
 
       {screen === 'gameover' && winner && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-gradient-to-b from-amber-100 to-white text-slate-900 rounded-3xl p-6 text-center shadow-2xl border-4 border-amber-400 space-y-4">
-            <Trophy className="w-16 h-16 text-amber-500 mx-auto animate-bounce" />
-            <h2 className="text-2xl font-black text-amber-900">🎉 ซุปเปอร์เศรษฐีคนใหม่!</h2>
-            <p className="text-lg font-extrabold">{winner.name}</p>
-            <p className="text-sm text-slate-600">
-              เงินสดคงเหลือ {winner.cash.toLocaleString('th-TH')}฿
-            </p>
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-gradient-to-b from-amber-100 to-white text-slate-900 rounded-3xl p-5 text-center shadow-2xl border-4 border-amber-400 space-y-3">
+            <Trophy className="w-14 h-14 text-amber-500 mx-auto animate-bounce" />
+            <h2 className="text-xl font-black text-amber-900">🎉 ซุปเปอร์เศรษฐีคนใหม่!</h2>
+            <p className="text-lg font-black text-slate-900">👑 {winner.name}</p>
+            <div className="bg-white/90 rounded-2xl p-3 border border-amber-200 space-y-1.5 text-left">
+              <div className="text-[11px] font-black text-amber-800 text-center">🏆 อันดับทรัพย์สินรวม (Net Worth)</div>
+              {[...players]
+                .sort((a, b) => {
+                  if (a.bankrupt && !b.bankrupt) return 1;
+                  if (!a.bankrupt && b.bankrupt) return -1;
+                  return getPlayerNetWorth(b.id) - getPlayerNetWorth(a.id);
+                })
+                .map((p, idx) => (
+                  <div key={p.id} className="flex items-center justify-between text-xs font-bold">
+                    <span>
+                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`} {p.name}{' '}
+                      {p.bankrupt && <span className="text-[10px] text-rose-500">(ล้มละลาย)</span>}
+                    </span>
+                    <span className="font-black text-emerald-700">
+                      {p.bankrupt ? '0฿' : fmtBaht(getPlayerNetWorth(p.id))}
+                    </span>
+                  </div>
+                ))}
+            </div>
             <button
               onClick={leaveGame}
-              className="w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-sm"
+              className="w-full py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-sm"
             >
               กลับหน้าหลักเพื่อเริ่มเกมใหม่
             </button>

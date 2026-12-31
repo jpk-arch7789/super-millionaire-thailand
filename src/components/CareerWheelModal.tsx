@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CAREERS, Career, getCareerById } from '../data/careersData';
+import { CAREERS, Career, getCareerById, getRecentlyPlayedCareers, rememberPlayedCareer } from '../data/careersData';
 import { useGameStore } from '../store/gameStore';
 import { sound } from '../utils/sound';
 import { ChibiAvatar } from './ChibiAvatar';
@@ -38,12 +38,17 @@ export const CareerWheelModal: React.FC = () => {
   const triggerSpin = () => {
     if (!spinner || spinning || justWon) return;
 
-    // Pick a random career not yet taken by another player
+    // Pick a random career not yet taken by another player & prioritize fresh careers not recently played!
     const takenIds = new Set(players.map((p) => p.careerId).filter(Boolean));
+    const recentIds = getRecentlyPlayedCareers();
     const available = CAREERS.filter((c) => !takenIds.has(c.id));
-    const pool = available.length > 0 ? available : CAREERS;
+    const freshPool = available.filter((c) => !recentIds.has(c.id));
+    const pool = freshPool.length > 0 ? freshPool : available.length > 0 ? available : CAREERS;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     const pickedIdx = CAREERS.findIndex((c) => c.id === picked.id);
+    if (!spinner.isAI) {
+      rememberPlayedCareer(picked.id);
+    }
 
     // Calculate target wheel angle so picked slice lands directly under top pointer (0 deg)
     const sliceCenterDeg = pickedIdx * SLICE_DEG + SLICE_DEG / 2;
@@ -112,7 +117,7 @@ export const CareerWheelModal: React.FC = () => {
         {/* Header */}
         <div className="text-center">
           <div className="inline-block px-3 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-black">
-            🎡 วงล้อสุ่ม 20 อาชีพก่อนเริ่มเกม
+            🎡 วงล้อสุ่ม {CAREERS.length} อาชีพก่อนเริ่มเกม (สุ่มใหม่ไม่ซ้ำเดิม!)
           </div>
           {spinner ? (
             <div className="flex items-center justify-center gap-2 mt-1.5">
@@ -149,22 +154,22 @@ export const CareerWheelModal: React.FC = () => {
                 const end = start + SLICE_DEG;
                 const mid = start + SLICE_DEG / 2;
                 const rad = ((mid - 90) * Math.PI) / 180;
-                const tx = 150 + 114 * Math.cos(rad);
-                const ty = 150 + 114 * Math.sin(rad);
+                const tx = 150 + 122 * Math.cos(rad);
+                const ty = 150 + 122 * Math.sin(rad);
                 return (
                   <g key={c.id}>
                     <path
                       d={describeSector(150, 150, 148, start, end)}
                       fill={c.color}
                       stroke="#FFFFFF"
-                      strokeWidth="1.5"
+                      strokeWidth="1.1"
                     />
                     <text
                       x={tx}
                       y={ty}
                       textAnchor="middle"
                       dominantBaseline="middle"
-                      fontSize="16"
+                      fontSize="12"
                       transform={`rotate(${mid}, ${tx}, ${ty})`}
                     >
                       {c.emoji}

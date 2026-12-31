@@ -193,6 +193,14 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('election_ballot_received', ballot);
   });
 
+  socket.on('submit_hilo_bet', ({ roomCode, bet }) => {
+    io.to(roomCode).emit('hilo_bet_received', bet);
+  });
+
+  socket.on('submit_endgame_vote', ({ roomCode, playerId, choice }) => {
+    io.to(roomCode).emit('endgame_vote_received', { playerId, choice });
+  });
+
   socket.on('disconnect', () => {
     const sess = socketSessions.get(socket.id);
     socketSessions.delete(socket.id);

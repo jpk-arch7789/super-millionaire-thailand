@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Landmark, Store, TrendingUp, X } from 'lucide-react';
-import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
+import { BankTier, BANKS, BUSINESSES, STOCKS, StockCategory } from '../data/financeData';
 import { useGameStore } from '../store/gameStore';
+import { fmtBaht } from '../utils/format';
 
-const fmt = (n: number) => `${n.toLocaleString('th-TH')}฿`;
+const fmt = (n: number) => fmtBaht(n);
 
 const MiniSparkline: React.FC<{ data: number[]; up: boolean }> = ({ data, up }) => {
   if (data.length < 2) return null;
@@ -55,6 +56,9 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   const declareBankruptcy = useGameStore((s) => s.declareBankruptcy);
 
   const [tab, setTab] = useState<'banks' | 'stocks' | 'business'>('banks');
+  const [bankFilter, setBankFilter] = useState<'all' | 'mine' | BankTier>('all');
+  const [stockFilter, setStockFilter] = useState<'all' | 'mine' | StockCategory>('all');
+  const [bankAmounts, setBankAmounts] = useState<Record<string, string>>({});
 
   if (!open) return null;
 
@@ -69,7 +73,7 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+      className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-3"
       onClick={onClose}
     >
       <div
@@ -131,14 +135,46 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
           {tab === 'banks' && (
             <>
               <div className="text-xs font-extrabold text-slate-700">
-                💰 ฝากเงินกินดอกเบี้ยทุกครั้งที่ผ่าน START (ระวังธนาคารดอกโหดอาจล้มละลาย!)
+                💰 ฝากเงินกินดอกเบี้ยทุกครั้งที่ผ่าน START (30 ธนาคาร — ระบุจำนวนฝาก/ถอนเองได้!)
               </div>
 
-              <div className="space-y-2.5">
-                {BANKS.map((bank) => {
+              {/* Bank Filter Chips */}
+              <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: `ทั้งหมด (${BANKS.length})` },
+                    { id: 'mine', label: 'ที่ฝากอยู่' },
+                    { id: 'safe', label: '🛡️ ปลอดภัย' },
+                    { id: 'steady', label: '🏦 ดอกดี' },
+                    { id: 'fintech', label: '📱 ฟินเทค' },
+                    { id: 'extreme', label: '🔥 เสี่ยงสูง' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setBankFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 border ${
+                      bankFilter === f.id
+                        ? 'bg-slate-900 text-amber-300 border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                {BANKS.filter((b) => {
+                  if (bankFilter === 'all') return true;
+                  if (bankFilter === 'mine') return (player.deposits?.[b.id] || 0) > 0;
+                  return b.tier === bankFilter;
+                }).map((bank) => {
                   const st = banksState[bank.id] || { collapsed: false, reopenInRounds: 0 };
                   const dep = player.deposits?.[bank.id] || 0;
                   const pct = Math.round(bank.interestRate * 100);
+                  const rawInput = bankAmounts[bank.id] ?? '10000';
+                  const customAmt = Math.max(0, Math.floor(Number(rawInput) || 0));
 
                   return (
                     <div
@@ -147,16 +183,16 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                         st.collapsed ? 'border-rose-300 bg-rose-50/70 opacity-85' : 'border-slate-200 bg-white'
                       }`}
                     >
-                      <div className={`bg-gradient-to-r ${bank.colorClass} px-3 py-2 text-white flex items-center justify-between`}>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">{bank.emoji}</span>
-                          <div>
-                            <div className="font-black text-xs leading-tight">{bank.name}</div>
-                            <div className="text-[10px] opacity-90">{bank.tagline}</div>
+                      <div className={`bg-gradient-to-r ${bank.colorClass} px-3 py-1.5 text-white flex items-center justify-between`}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-lg shrink-0">{bank.emoji}</span>
+                          <div className="min-w-0">
+                            <div className="font-black text-xs leading-tight truncate">{bank.name}</div>
+                            <div className="text-[10px] opacity-90 truncate">{bank.tagline}</div>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-black text-sm text-amber-200">+{pct}%/รอบ</div>
+                        <div className="text-right shrink-0 ml-2">
+                          <div className="font-black text-xs text-amber-200">+{pct}%/รอบ</div>
                           <div className="text-[9px] bg-black/25 px-1.5 py-0.5 rounded-full font-bold">
                             {bank.riskLabel}
                           </div>
@@ -174,28 +210,54 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                               <span className="text-slate-500">เงินฝากของคุณ:</span>
                               <span className="font-black text-emerald-700">{fmt(dep)}</span>
                             </div>
-                            <div className="grid grid-cols-3 gap-1.5">
+                            {/* Custom Amount Input + Deposit/Withdraw */}
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={1000}
+                                step={5000}
+                                value={rawInput}
+                                onChange={(e) =>
+                                  setBankAmounts((prev) => ({ ...prev, [bank.id]: e.target.value }))
+                                }
+                                placeholder="ระบุจำนวนเงิน"
+                                className="w-24 px-2 py-1.5 rounded-xl bg-slate-100 border border-slate-300 text-xs font-black text-slate-900"
+                              />
                               <button
-                                onClick={() => depositToBank(bank.id, 10000)}
-                                disabled={!canAct || player.cash < 10000}
-                                className="py-1.5 rounded-xl bg-emerald-600 disabled:opacity-35 text-white font-bold text-[11px]"
+                                onClick={() => depositToBank(bank.id, customAmt)}
+                                disabled={!canAct || customAmt <= 0 || player.cash < customAmt}
+                                className="flex-1 py-1.5 rounded-xl bg-emerald-600 disabled:opacity-35 text-white font-black text-[11px]"
                               >
-                                ฝาก 10K
+                                ฝาก
                               </button>
                               <button
-                                onClick={() => depositToBank(bank.id, 30000)}
-                                disabled={!canAct || player.cash < 30000}
-                                className="py-1.5 rounded-xl bg-teal-600 disabled:opacity-35 text-white font-bold text-[11px]"
+                                onClick={() => withdrawFromBank(bank.id, customAmt)}
+                                disabled={!canAct || customAmt <= 0 || dep <= 0}
+                                className="flex-1 py-1.5 rounded-xl bg-amber-500 disabled:opacity-35 text-slate-950 font-black text-[11px]"
                               >
-                                ฝาก 30K
+                                ถอน
                               </button>
                               <button
                                 onClick={() => withdrawFromBank(bank.id, dep)}
                                 disabled={!canAct || dep <= 0}
-                                className="py-1.5 rounded-xl bg-slate-800 disabled:opacity-35 text-white font-bold text-[11px]"
+                                className="px-2 py-1.5 rounded-xl bg-slate-800 disabled:opacity-35 text-white font-bold text-[10px]"
                               >
-                                ถอนทั้งหมด
+                                ถอนหมด
                               </button>
+                            </div>
+                            {/* Quick preset buttons */}
+                            <div className="flex gap-1">
+                              {[10000, 30000, 50000, 100000].map((preset) => (
+                                <button
+                                  key={preset}
+                                  onClick={() =>
+                                    setBankAmounts((prev) => ({ ...prev, [bank.id]: String(preset) }))
+                                  }
+                                  className="flex-1 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
+                                >
+                                  {fmt(preset)}
+                                </button>
+                              ))}
                             </div>
                           </>
                         )}
@@ -208,9 +270,14 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
               {/* Emergency Bank Loan Section */}
               <div className="bg-indigo-50 rounded-2xl p-3 space-y-2 border-2 border-indigo-200">
                 <div className="flex justify-between text-xs">
-                  <span className="font-black text-indigo-900">💳 กู้เงินฉุกเฉิน (หนี้ปัจจุบัน: {fmt(player.loan)})</span>
+                  <span className="font-black text-indigo-900">💳 กู้เงินฉุกเฉิน (หนี้: {fmt(player.loan)})</span>
                   <span className="font-extrabold text-emerald-700">กู้ได้อีก {fmt(remainingCredit)}</span>
                 </div>
+                {player.loan > 0 && (
+                  <div className="text-[10px] font-black text-rose-600 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
+                    ⏰ ครบกำหนดหักเงินต้นคืนอัตโนมัติในอีก {player.loanRoundsLeft} รอบ (ถ้าเงินไม่พอจะเข้าสู่ภาวะล้มละลาย!)
+                  </div>
+                )}
                 <div className="grid grid-cols-3 gap-1.5">
                   {[10000, 20000, 50000].map((amt) => (
                     <button
@@ -219,7 +286,7 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                       disabled={remainingCredit < amt || !canAct}
                       className="py-2 rounded-xl bg-indigo-600 disabled:opacity-35 text-white font-bold text-xs"
                     >
-                      กู้ +{amt / 1000}K
+                      กู้ +{fmt(amt)}
                     </button>
                   ))}
                 </div>
@@ -230,7 +297,7 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                       disabled={player.cash < 10000 || !canAct}
                       className="py-1.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white font-bold text-xs"
                     >
-                      โปะหนี้ 10,000฿
+                      โปะหนี้ 10K
                     </button>
                     <button
                       onClick={() => repayBankLoan(player.loan)}
@@ -266,8 +333,37 @@ export const FinanceModal: React.FC<{ open: boolean; onClose: () => void }> = ({
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                {STOCKS.map((st) => {
+              {/* Stock Category Filter Chips */}
+              <div className="flex gap-1 overflow-x-auto pb-1 no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: `ทั้งหมด (${STOCKS.length})` },
+                    { id: 'mine', label: 'ที่ถืออยู่' },
+                    { id: 'fund', label: '📊 กองทุน (8)' },
+                    { id: 'stock', label: '📈 หุ้น (16)' },
+                    { id: 'crypto', label: '₿ คริปโต (6)' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setStockFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 border ${
+                      stockFilter === f.id
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                {STOCKS.filter((st) => {
+                  if (stockFilter === 'all') return true;
+                  if (stockFilter === 'mine') return (player.stocks?.[st.id]?.shares || 0) > 0;
+                  return st.category === stockFilter;
+                }).map((st) => {
                   const state = stocksState[st.id] || {
                     price: st.initialPrice,
                     prevPrice: st.initialPrice,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BOARD_TILES } from '../data/boardData';
 import { useGameStore } from '../store/gameStore';
+import { fmtBaht } from '../utils/format';
 import { ChibiAvatar } from './ChibiAvatar';
 import { Dice2D } from './Dice2D';
 
@@ -209,7 +210,7 @@ export const Board2D: React.FC = () => {
         className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-80"
         style={{ backgroundImage: "url('/bg-thailand.jpg')" }}
       />
-      <div className="pointer-events-none absolute inset-0 bg-white/15 backdrop-blur-[1px]" />
+      <div className="pointer-events-none absolute inset-0 bg-white/15" />
 
       {/* Straight, Flat, Kid-Friendly 2D Board */}
       <div
@@ -260,7 +261,7 @@ export const Board2D: React.FC = () => {
                 id="cash-target-pot"
                 className="px-4 py-2 rounded-2xl bg-emerald-500 text-white text-sm font-black shadow-md border-2 border-white flex items-center gap-1.5"
               >
-                🅿️ กองกลาง {freeParkingPot.toLocaleString('th-TH')}฿
+                🅿️ กองกลาง {fmtBaht(freeParkingPot)}
               </div>
             </div>
           </div>

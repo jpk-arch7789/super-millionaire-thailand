@@ -102,8 +102,8 @@ export const Lobby: React.FC = () => {
       className="h-dvh w-full overflow-y-auto overscroll-contain bg-gradient-to-b from-[#38BDF8] via-[#7DD3FC] to-[#4ADE80] text-slate-900 relative"
       style={{ backgroundImage: "url('/bg-thailand.jpg')", backgroundSize: 'cover', backgroundPosition: 'center' }}
     >
-      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8 bg-sky-900/25 backdrop-blur-[2px]">
-        <div className="w-full max-w-md bg-white/92 backdrop-blur-xl border-4 border-white rounded-[32px] p-4 shadow-2xl space-y-3.5">
+      <div className="min-h-full w-full flex flex-col items-center justify-start sm:justify-center px-3.5 py-4 pb-8 bg-sky-900/25">
+        <div className="w-full max-w-md bg-white/95 border-4 border-white rounded-[32px] p-4 shadow-2xl space-y-3.5">
           {/* Compact Header */}
           <div className="text-center space-y-0.5 relative">
             <button
@@ -394,6 +394,15 @@ export const Lobby: React.FC = () => {
                       className="accent-emerald-500 w-4 h-4"
                     />
                     <span>🃏 มินิเกมไพ่แคง 52 ใบเมื่อตก 4 มุม (ชนะรับคนละ 10K!)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={rules.enableHiLoMinigame}
+                      onChange={(e) => setRules({ enableHiLoMinigame: e.target.checked })}
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                    <span>🎲 มินิเกมไฮโลไทย 3 ตาเมื่อตก 4 มุม (บังคับแทงขั้นต่ำ 10K!)</span>
                   </label>
                 </div>
               </div>

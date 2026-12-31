@@ -5,9 +5,10 @@ import { getCareerById } from '../data/careersData';
 import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import { useGameStore } from '../store/gameStore';
+import { fmtBaht } from '../utils/format';
 import { ChibiAvatar } from './ChibiAvatar';
 
-const fmt = (n: number) => `${n.toLocaleString('th-TH')}฿`;
+const fmt = (n: number) => fmtBaht(n);
 
 export const PlayerProfileModal: React.FC<{
   playerId: string | null;

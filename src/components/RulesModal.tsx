@@ -7,7 +7,7 @@ type RuleTab = 'basics' | 'careers' | 'deeds' | 'bank' | 'treasures';
 
 const TABS: { id: RuleTab; label: string; emoji: string }[] = [
   { id: 'basics', label: 'วิธีเล่น', emoji: '🎲' },
-  { id: 'careers', label: '20 อาชีพ', emoji: '🎡' },
+  { id: 'careers', label: '30 อาชีพ', emoji: '🎡' },
   { id: 'deeds', label: 'โฉนด', emoji: '📜' },
   { id: 'bank', label: 'ลงทุน', emoji: '🏦' },
   { id: 'treasures', label: 'สมบัติ', emoji: '✨' },
@@ -92,11 +92,18 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
               </div>
 
               <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-emerald-900">🃏 มินิเกมไพ่แคง 1 สำรับ (52 ใบ) เมื่อตก 4 มุม!</div>
+                <div className="font-extrabold text-emerald-900">🃏 ไพ่แคง 52 ใบ &amp; 🎲 ไฮโลไทย 3 ตา (เมื่อตก 4 มุม!)</div>
                 <p className="text-slate-700">
-                  เดินตกมุมกระดาน บังคับเปิดวงไพ่แคงทุกคน (แจกคนละ 5 ใบ, <code>A=1</code>, <code>J/Q/K=10</code>):
-                  <br />• <b>จั่วแล้วทิ้ง</b> (ทิ้งเลขซ้ำหลายใบพร้อมกันได้) หรือกด <b>ตาม!</b> ถ้ามีเลขเดียวกับกองทิ้ง
-                  <br />• มั่นใจว่าแต้มน้อยสุดกด <b>🔥 แคง!</b> — ชนะเก็บเงินเพื่อน <b>คนละ 10,000฿!</b> (ถ้าแคงแตกโดนจ่าย 2 เท่า = 20,000฿!)
+                  เดินตกมุมกระดานจะสลับเปิดมินิเกมบังคับเล่นทุกคน:
+                  <br />• <b>🃏 ไพ่แคง 1 สำรับ (52 ใบ):</b> จั่วแล้วทิ้ง หรือกดตาม! มั่นใจแต้มน้อยสุดกด <b>🔥 แคง!</b> ชนะเก็บเงินเพื่อนคนละ <b>10K</b> (แคงแตกจ่าย 20K!)
+                  <br />• <b>🎲 ไฮโลไทย 3 ตา:</b> บังคับลงเดิมพันขั้นต่ำตาละ <b>10K ขึ้นไป</b> แทงสูง/ต่ำ (1x), เต็งเลข 1–6 (1–3x), 11 ไฮโล (5x), ตอง (10x)!
+                </p>
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 space-y-1">
+                <div className="font-extrabold text-amber-900">🏁 โหวตจบเกมเมื่อครบ 150 ตา!</div>
+                <p className="text-slate-700">
+                  หากเล่นครบ <b>150 ตา</b> แล้วยังไม่มีใครล้มละลายหมด ทุกคนจะได้โหวตว่าจะ <b>🏆 จบเกมเลย (นับทรัพย์สินรวมใครมากสุดชนะ!)</b> หรือ <b>🎲 เล่นต่ออีก 5 รอบ</b>
                 </p>
               </div>
 
@@ -111,10 +118,9 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
               </div>
 
               <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-rose-900">🏮 เซียมซี &amp; 🎁 หีบสมบัติ 3 ใบ</div>
+                <div className="font-extrabold text-rose-900">🏮 เซียมซี &amp; 🎁 หีบสมบัติ (58 ใบ ไม่ซ้ำ!)</div>
                 <p className="text-slate-700">
-                  • ตกช่อง <b>เสี่ยงดวง</b> → กดเขย่ากระบอกเซียมซีลุ้นใบคำทำนาย
-                  <br />• ตกช่อง <b>หีบสมบัติ</b> → สับไพ่คว่ำหน้า 3 ใบ แตะเลือก 1 ใบ (พร้อมแอบเฉลยอีก 2 ใบที่ไม่ได้เลือก!)
+                  • การ์ดใหม่จุใจ <b>58 ใบ</b> (เซียมซี 29 ใบ + หีบสมบัติ 29 ใบ) ใช้ระบบ <b>สุ่มสำรับไม่ซ้ำ</b> จนกว่าจะเปิดครบทุกใบ!
                 </p>
               </div>
             </>
@@ -123,7 +129,7 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           {tab === 'careers' && (
             <>
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-2.5 text-[11px] font-semibold text-amber-900">
-                🎡 ก่อนเริ่มตาแรก ทุกคนจะได้หมุนวงล้อสุ่มรับ 1 ใน 20 อาชีพ (ไม่ซ้ำกัน) เพื่อรับสกิลพิเศษติดตัวตลอดเกม!
+                🎡 ก่อนเริ่มตาแรก ทุกคนจะได้หมุนวงล้อสุ่มรับ 1 ใน 30 อาชีพ (ระบบจำอาชีพที่เคยเล่นเพื่อสุ่มอาชีพใหม่ๆ ให้เสมอ!)
               </div>
               <div className="space-y-1.5">
                 {CAREERS.map((c) => (
@@ -174,28 +180,25 @@ export const RulesModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           {tab === 'bank' && (
             <>
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-amber-900">💰 ฝากเงิน 4 ธนาคาร (ระวังล้มละลาย!)</div>
+                <div className="font-extrabold text-amber-900">💰 ฝาก/ถอนระบุจำนวนเองได้ 30 ธนาคาร (ระวังล้มละลาย!)</div>
                 <p className="text-slate-700">
-                  กดปุ่ม <b>ลงทุน</b> เลือกฝากเงินรับดอกเบี้ยทุกครั้งที่ผ่าน START:
-                  <br />• 🏦 <b>ออมทรัพย์สยาม:</b> +5%/รอบ (ปลอดภัย 100%)
-                  <br />• 🦊 <b>จิ้งจอกทอง:</b> +12%/รอบ (เสี่ยงล้ม 5%)
-                  <br />• 🚀 <b>ฟินเทคซิ่ง:</b> +25%/รอบ (เสี่ยงล้ม 14%)
-                  <br />• 💎 <b>คริปโตมูน:</b> +45%/รอบ!! (เสี่ยงล้ม 26% — ถ้าล้มเงินฝากหายหมด!)
+                  กดปุ่ม <b>ลงทุน</b> เลือกฝากจาก <b>30 ธนาคาร</b> แบ่งเป็น 4 ระดับ (ปลอดภัย 4–6%, ดอกดี 8–15%, ฟินเทค 18–30%, เสี่ยงสูง 35–60%!) สามารถ <b>พิมพ์จำนวนเงินฝาก/ถอนเองได้อิสระ</b>
                 </p>
               </div>
 
               <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-emerald-900">📈 เทรดหุ้น &amp; คริปโต + 🏪 เปิดธุรกิจ</div>
+                <div className="font-extrabold text-emerald-900">📈 เทรด 30 หุ้น/กองทุน/คริปโต + 🏪 เปิดธุรกิจ</div>
                 <p className="text-slate-700">
-                  • <b>ตลาดหุ้น 5 ตัว:</b> ราคาขึ้นลงจริงทุกรอบพร้อมกราฟเส้น ซื้อถูกขายแพงทำกำไร
+                  • <b>30 สินทรัพย์ลงทุน:</b> กองทุนรวม 8 ตัว, หุ้นไทย &amp; หุ้นโลก 16 ตัว, คริปโต 6 ตัว พร้อมกราฟขึ้นลงจริงทุกรอบ!
                   <br />• <b>ทำธุรกิจ 4 อย่าง:</b> ชานมไข่มุก, หมูกระทะ, บริษัททัวร์, สตาร์ทอัพ AI รับเงินปันผลทุกครั้งที่ผ่าน START
                 </p>
               </div>
 
               <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 space-y-1">
-                <div className="font-extrabold text-indigo-900">💳 กู้เงินฉุกเฉิน &amp; จำนองโฉนด</div>
+                <div className="font-extrabold text-indigo-900">💳 กู้เงินฉุกเฉิน &amp; กฎยึดหนี้ครบ 5 รอบ + เงินเฟ้อ</div>
                 <p className="text-slate-700">
-                  กู้ธนาคารได้สูงสุด <b>50% ของทรัพย์สินรวม</b> (ดอกเบี้ย 10%/รอบ START) หรือจำนองโฉนดรับเงินสด 50% ได้ทันที
+                  • กู้ธนาคารได้สูงสุด <b>40% ของทรัพย์สินรวม</b> (ดอกเบี้ย 10%/รอบ) และ <b>ครบ 5 รอบระบบจะหักเงินต้นคืนอัตโนมัติ!</b>
+                  <br />• ตั้งแต่ <b>รอบที่ 10</b> เป็นต้นไป ค่าผ่านทางจะมี <b>เงินเฟ้อ +10% ทุก 5 รอบ</b> เพื่อให้เกมตื่นเต้นและมีล้มละลายจริง!
                 </p>
               </div>
               <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 space-y-1">

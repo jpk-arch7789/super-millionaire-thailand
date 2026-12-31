@@ -24,11 +24,14 @@ import {
 import { BOARD_TILES } from '../data/boardData';
 import { getCareerById } from '../data/careersData';
 import { useGameStore } from '../store/gameStore';
+import { fmtBaht } from '../utils/format';
 import { BankruptcyModal } from './BankruptcyModal';
 import { CashTransferOverlay } from './CashTransferOverlay';
 import { ChibiAvatar } from './ChibiAvatar';
 import { ElectionModal } from './ElectionModal';
+import { EndgameVoteModal } from './EndgameVoteModal';
 import { FinanceModal } from './FinanceModal';
+import { HiLoModal } from './HiLoModal';
 import { KangModal } from './KangModal';
 import { LedgerModal } from './LedgerModal';
 import { PlayerProfileModal } from './PlayerProfileModal';
@@ -56,6 +59,8 @@ export const GameHUD: React.FC = () => {
     properties,
     currentPlayerIndex,
     roundNumber,
+    turnCount,
+    nextEndgameVoteTurn,
     phase,
     dice,
     activeFestival,
@@ -160,15 +165,15 @@ export const GameHUD: React.FC = () => {
           {topMinimized ? (
             <button
               onClick={() => setTopMinimized(false)}
-              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-full bg-white/95 border-2 border-sky-400 text-slate-900 text-xs font-extrabold shadow-lg"
+              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 border-2 border-sky-400 text-slate-900 text-[11px] font-extrabold shadow-md"
             >
-              {currentPlayer && <ChibiAvatar token={currentPlayer.token} color={currentPlayer.color} size={24} />}
-              <span>ตาของ {currentPlayer?.name}</span>
-              <span className="text-emerald-700">฿{currentPlayer?.cash.toLocaleString('th-TH')}</span>
+              {currentPlayer && <ChibiAvatar token={currentPlayer.token} color={currentPlayer.color} size={20} />}
+              <span>{currentPlayer?.name}</span>
+              <span className="text-emerald-700">{fmtBaht(currentPlayer?.cash ?? 0)}</span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
             </button>
           ) : (
-            <div className="pointer-events-auto flex gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 pr-1">
+            <div className="pointer-events-auto flex gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0 pr-1">
               {players.map((p, idx) => {
                 const active = idx === currentPlayerIndex;
                 const tileName = BOARD_TILES[p.position]?.shortName || 'START';
@@ -183,37 +188,33 @@ export const GameHUD: React.FC = () => {
                     onClick={() => setProfilePlayerId(p.id)}
                     title={career ? `แตะดูโปรไฟล์ & ${career.emoji} ${career.name}` : `แตะดูโปรไฟล์ ${p.name}`}
                     style={{ borderColor: active ? '#FACC15' : p.color }}
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 border-[2.5px] shadow-md transition shrink-0 active:scale-95 ${
-                      active ? 'ring-2 ring-amber-400 scale-[1.03]' : ''
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-white/95 border-2 shadow-sm shrink-0 active:scale-95 ${
+                      active ? 'ring-2 ring-amber-400' : ''
                     } ${p.bankrupt ? 'opacity-45 grayscale' : ''}`}
                   >
-                    <ChibiAvatar token={p.token} color={p.color} size={34} className="shrink-0" />
+                    <ChibiAvatar token={p.token} color={p.color} size={24} className="shrink-0" />
                     <div className="text-left min-w-0">
-                      <div className="flex items-center gap-1 text-[10px] font-black text-slate-900 leading-tight">
+                      <div className="flex items-center gap-0.5 text-[9px] font-black text-slate-900 leading-none">
                         <span
-                          className="px-1.5 py-[1px] rounded-full text-white truncate max-w-[64px]"
+                          className="px-1 py-[1px] rounded-full text-white truncate max-w-[46px]"
                           style={{ backgroundColor: p.color }}
                         >
                           {p.name}
                         </span>
-                        {p.autoPlay && <span className="text-[9px]">🤖</span>}
-                        {p.inJail && <span>🚔</span>}
-                        {offline && <span className="text-[9px] text-rose-600">หลุด</span>}
+                        {career && <span className="text-[10px]">{career.emoji}</span>}
+                        {p.autoPlay && <span className="text-[8px]">🤖</span>}
+                        {p.inJail && <span className="text-[9px]">🚔</span>}
+                        {offline && <span className="text-[8px] text-rose-600">หลุด</span>}
                       </div>
-                      <div className={`text-xs font-black leading-tight mt-0.5 ${p.cash < 0 ? 'text-rose-600' : 'text-slate-900'}`}>
-                        ฿{p.cash.toLocaleString('th-TH')}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-600 leading-none mt-0.5">
-                        {career && (
-                          <span className="px-1 py-[1px] rounded bg-amber-100 text-amber-900 font-extrabold truncate max-w-[58px]">
-                            {career.emoji}{career.shortName}
-                          </span>
-                        )}
-                        <span>🏠{ownedCount}</span>
-                        <span className="flex items-center text-sky-700 truncate max-w-[48px]">
-                          <MapPin className="w-2.5 h-2.5 shrink-0" />
-                          {tileName}
+                      <div className="flex items-center gap-1 mt-0.5 leading-none">
+                        <span className={`text-[10.5px] font-black ${p.cash < 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                          {fmtBaht(p.cash)}
                         </span>
+                        <span className="text-[8.5px] font-bold text-slate-500">🏠{ownedCount}</span>
+                      </div>
+                      <div className="flex items-center text-[8px] font-bold text-sky-700 leading-none mt-0.5 truncate max-w-[74px]">
+                        <MapPin className="w-2 h-2 shrink-0" />
+                        {tileName}
                       </div>
                     </div>
                   </button>
@@ -272,24 +273,29 @@ export const GameHUD: React.FC = () => {
           </div>
         </div>
 
-        {/* Slim Room / Festival / Policy Pills */}
-        {!topMinimized && (roomCode || activeFestival || activePolicy) && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <div className="sm:hidden px-2 py-0.5 rounded-full bg-slate-900/80 border border-white/40 text-white text-[10px] font-black shrink-0">
-              รอบ {roundNumber}
+        {/* Slim Room / Festival / Policy / Inflation Pills */}
+        {!topMinimized && (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <div className="px-2 py-0.5 rounded-full bg-slate-900/85 border border-white/40 text-white text-[9.5px] font-black shrink-0">
+              รอบ {roundNumber} • ตา {turnCount}/{nextEndgameVoteTurn}
             </div>
+            {roundNumber >= 10 && (
+              <div className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9.5px] font-black shrink-0">
+                📈 เงินเฟ้อ +{Math.floor((roundNumber - 5) / 5) * 10}%
+              </div>
+            )}
             {roomCode && (
-              <div className="px-2.5 py-0.5 rounded-full bg-indigo-600/95 border border-white text-white text-[10px] font-extrabold shadow shrink-0">
+              <div className="px-2 py-0.5 rounded-full bg-indigo-600 border border-white text-white text-[9.5px] font-extrabold shrink-0">
                 ห้อง #{roomCode}
               </div>
             )}
             {activePolicy && (
-              <div className="px-2.5 py-0.5 rounded-full bg-slate-900/90 border border-amber-300 text-amber-200 text-[10px] font-extrabold shadow shrink-0">
+              <div className="px-2 py-0.5 rounded-full bg-slate-900 border border-amber-300 text-amber-200 text-[9.5px] font-extrabold shrink-0">
                 🗳️ {activePolicy.emoji} {activePolicy.description}
               </div>
             )}
             {activeFestival && (
-              <div className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 border border-white text-white text-[10px] font-extrabold shadow shrink-0">
+              <div className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 border border-white text-white text-[9.5px] font-extrabold shrink-0">
                 {activeFestival.emoji} {activeFestival.name}
               </div>
             )}
@@ -317,8 +323,8 @@ export const GameHUD: React.FC = () => {
         )}
       </div>
 
-      {/* Floating Compact One-Thumb Camera & 2.5D/2D Controls */}
-      <div className="pointer-events-auto fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-white/85 backdrop-blur-md border-2 border-white p-1 rounded-2xl shadow-xl">
+      {/* Floating Compact One-Thumb Camera Controls (no heavy backdrop-blur for 60fps) */}
+      <div className="pointer-events-auto fixed right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-white/95 border-2 border-white p-1 rounded-2xl shadow-lg">
         <button
           onClick={() => triggerBoardCommand('zoom_in')}
           title="ซูมเข้าใกล้"
@@ -366,7 +372,7 @@ export const GameHUD: React.FC = () => {
                 }`}
               >
                 {isGain ? '🤑 +' : '💸 '}
-                {cp.amount.toLocaleString('th-TH')}฿
+                {fmtBaht(Math.abs(cp.amount))}
                 <span className="text-xs font-bold opacity-95 ml-1.5">({cp.playerName})</span>
               </div>
             );
@@ -394,8 +400,8 @@ export const GameHUD: React.FC = () => {
         <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-sm bg-white text-slate-900 rounded-3xl p-4 shadow-2xl border-4 border-sky-400 space-y-2">
           <div className="font-black text-sm">🤝 มีข้อเสนอแลกเปลี่ยนใหม่!</div>
           <p className="text-xs text-slate-600">
-            เสนอเงิน {pendingTrade.offerCash.toLocaleString()}฿ + {pendingTrade.offerTileIds.length} โฉนด
-            แลกกับเงิน {pendingTrade.requestCash.toLocaleString()}฿ + {pendingTrade.requestTileIds.length} โฉนด
+            เสนอเงิน {fmtBaht(pendingTrade.offerCash)} + {pendingTrade.offerTileIds.length} โฉนด
+            แลกกับเงิน {fmtBaht(pendingTrade.requestCash)} + {pendingTrade.requestTileIds.length} โฉนด
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => respondTrade(false)} className="py-2 rounded-xl bg-slate-200 font-bold text-xs">
@@ -534,7 +540,7 @@ export const GameHUD: React.FC = () => {
 
           {/* 6 Glossy Arcade Action Badges */}
           {!dockMinimized && (
-            <div className="pointer-events-auto grid grid-cols-6 gap-1.5 bg-white/85 backdrop-blur-md p-1.5 rounded-2xl border-2 border-white shadow-xl">
+            <div className="pointer-events-auto grid grid-cols-6 gap-1.5 bg-white/95 p-1.5 rounded-2xl border-2 border-white shadow-lg">
               <button
                 onClick={() => setOpenModal('deeds')}
                 className="py-1.5 rounded-xl bg-emerald-500 text-white shadow-sm active:scale-95 flex flex-col items-center gap-0.5 text-[9.5px] font-extrabold"
@@ -596,6 +602,8 @@ export const GameHUD: React.FC = () => {
       <PlayerProfileModal playerId={profilePlayerId} onClose={() => setProfilePlayerId(null)} />
       <ElectionModal />
       <KangModal />
+      <HiLoModal />
+      <EndgameVoteModal />
       <BankruptcyModal
         openCrisis={openModal === 'crisis'}
         onCloseCrisis={() => setOpenModal('none')}

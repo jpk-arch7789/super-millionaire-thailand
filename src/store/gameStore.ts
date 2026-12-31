@@ -14,9 +14,13 @@ import {
   ElectionBallot,
   ElectionOutcomeItem,
   ElectionState,
+  EndgameVoteState,
   EventCard,
   FestivalEvent,
   GameRules,
+  HiLoBet,
+  HiLoBetType,
+  HiLoState,
   KangGameState,
   Player,
   PropertyState,
@@ -26,6 +30,7 @@ import {
   TradeOffer,
   TransactionRecord,
 } from '../types/game';
+import { fmtBaht } from '../utils/format';
 import { sound } from '../utils/sound';
 import { disconnectSocket, getSocket } from '../utils/socket';
 import {
@@ -90,7 +95,13 @@ export interface GameState {
   election: ElectionState | null;
   activePolicy: ActivePolicy | null;
   kangGame: KangGameState | null;
+  hiloGame: HiLoState | null;
+  endgameVote: EndgameVoteState | null;
+  nextEndgameVoteTurn: number;
   lastKangRound: number;
+  lastMinigameType: 'kang' | 'hilo';
+  chanceQueue: string[];
+  treasureQueue: string[];
 
   phase: 'idle' | 'rolling' | 'moving' | 'action';
   dice: [number, number];
@@ -166,6 +177,13 @@ export interface GameState {
   kangDiscardRank: (rank: Rank) => void;
   kangCallKang: () => void;
   closeKangMinigame: () => void;
+  startHiLoMinigame: () => void;
+  submitHiLoBet: (betType: HiLoBetType, amount: number, overridePlayerId?: string) => void;
+  rollHiLoRound: () => void;
+  nextHiLoRound: () => void;
+  closeHiLoMinigame: () => void;
+  submitEndgameVote: (choice: 'end' | 'continue', overridePlayerId?: string) => void;
+  resolveEndgameVote: () => void;
 
   payBail: () => void;
   useJailCard: () => void;
@@ -201,7 +219,17 @@ const DEFAULT_RULES: GameRules = {
   allowBuildWithoutMonopoly: true,
   enableElection: true,
   enableKangMinigame: true,
+  enableHiLoMinigame: true,
 };
+
+function createShuffledCardIds(cards: EventCard[]): string[] {
+  const arr = cards.map((c) => c.id);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 function createInitialProperties(): Record<number, PropertyState> {
   const props: Record<number, PropertyState> = {};
@@ -238,7 +266,7 @@ function makeLog(emoji: string, text: string): LogEntry {
 }
 
 function formatBaht(n: number): string {
-  return `${n.toLocaleString('th-TH')}฿`;
+  return fmtBaht(n);
 }
 
 let autoTurnTimer: number | null = null;
@@ -368,7 +396,11 @@ export const useGameStore = create<GameState>((set, get) => {
             election: s.election,
             activePolicy: s.activePolicy,
             kangGame: s.kangGame,
+            hiloGame: s.hiloGame,
+            endgameVote: s.endgameVote,
+            nextEndgameVoteTurn: s.nextEndgameVoteTurn,
             lastKangRound: s.lastKangRound,
+            lastMinigameType: s.lastMinigameType,
             phase: s.phase,
             dice: s.dice,
             doublesCount: s.doublesCount,
@@ -395,7 +427,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const s = get();
       if (s.screen !== 'playing' || s.phase !== 'action') return;
       if (!isLocalOrMyTurn()) return;
-      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame) return;
+      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.hiloGame || s.endgameVote) return;
 
       const cur = s.players[s.currentPlayerIndex];
       if (!cur) return;
@@ -465,12 +497,15 @@ export const useGameStore = create<GameState>((set, get) => {
     const treasureBonus = hasBrownTreasure ? 5000 : 0;
     const treasureHunterBonus = s.rules.enableTreasures && player.unlockedTreasures.length >= 3 ? 5000 : 0;
     const pilotBonus = player.careerId === 'pilot' ? 3000 : 0;
+    const durianBonus = player.careerId === 'durian_king' ? 5000 : 0;
     const travelPolicyBonus = s.activePolicy?.partyId === 'travel' ? 10000 : 0;
 
-    // Bank Deposit Interest (only from non-collapsed banks! Banker +5%, Fintech Policy +10%!)
+    // Bank Deposit Interest (only from non-collapsed banks! Banker/Whitehat +5%, Fintech Policy +10%!)
     let depositInterest = 0;
     const deposits = player.deposits || {};
-    const extraBankerRate = (player.careerId === 'banker' ? 0.05 : 0) + (s.activePolicy?.partyId === 'fintech' ? 0.1 : 0);
+    const extraBankerRate =
+      (player.careerId === 'banker' || player.careerId === 'whitehat' ? 0.05 : 0) +
+      (s.activePolicy?.partyId === 'fintech' ? 0.1 : 0);
     for (const bank of BANKS) {
       const depAmt = deposits[bank.id] || 0;
       if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
@@ -488,9 +523,11 @@ export const useGameStore = create<GameState>((set, get) => {
       businessIncome = Math.round(businessIncome * 1.15);
     }
 
-    const totalGain = baseBonus + treasureBonus + treasureHunterBonus + pilotBonus + travelPolicyBonus + depositInterest + businessIncome;
+    const totalGain = baseBonus + treasureBonus + treasureHunterBonus + pilotBonus + durianBonus + travelPolicyBonus + depositInterest + businessIncome;
 
     let loanInterest = 0;
+    let loanForeclosed = 0;
+    let newLoan = player.loan;
     let newLoanRounds = player.loanRoundsLeft;
     if (player.loan > 0) {
       const hasRedTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('red');
@@ -498,6 +535,11 @@ export const useGameStore = create<GameState>((set, get) => {
       const rate = hasRedTreasure || isBanker ? 0.05 : 0.1;
       loanInterest = Math.round(player.loan * rate);
       newLoanRounds = Math.max(0, player.loanRoundsLeft - 1);
+      // Mandatory Loan Foreclosure when 5-round term expires!
+      if (newLoanRounds === 0) {
+        loanForeclosed = player.loan;
+        newLoan = 0;
+      }
     }
 
     set((st) => ({
@@ -506,14 +548,15 @@ export const useGameStore = create<GameState>((set, get) => {
           ? {
               ...p,
               lapsCompleted: (p.lapsCompleted ?? 0) + 1,
-              cash: p.cash + totalGain - loanInterest,
+              cash: p.cash + totalGain - loanInterest - loanForeclosed,
+              loan: newLoan,
               loanRoundsLeft: newLoanRounds,
             }
           : p
       ),
     }));
 
-    recordTransaction(playerId, baseBonus + treasureBonus, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
+    recordTransaction(playerId, baseBonus + treasureBonus + pilotBonus + durianBonus, '🏁', exactLanding ? 'โบนัสลงพอดีจุด START' : 'เงินเดือนผ่านจุด START', 'ธนาคาร');
     if (depositInterest > 0) {
       recordTransaction(playerId, depositInterest, '💹', 'รับดอกเบี้ยเงินฝากธนาคาร', 'ธนาคาร');
     }
@@ -522,6 +565,12 @@ export const useGameStore = create<GameState>((set, get) => {
     }
     if (loanInterest > 0) {
       recordTransaction(playerId, -loanInterest, '🏦', 'หักดอกเบี้ยเงินกู้ธนาคาร', 'ธนาคาร');
+    }
+    if (loanForeclosed > 0) {
+      recordTransaction(playerId, -loanForeclosed, '🚨', 'ครบกำหนดชำระหนี้ธนาคาร 5 รอบ! ถูกหักเงินต้นทันที', 'ธนาคาร');
+      emitCashTransfer(playerId, 'bank', loanForeclosed, 'ครบกำหนดยึดหนี้!');
+      sound.playAlert();
+      pushLog('🚨', `${player.name} ครบกำหนดกู้ 5 รอบ! ธนาคารหักคืนเงินต้น ${formatBaht(loanForeclosed)} ทันที!`, true);
     }
 
     sound.playCash();
@@ -589,12 +638,28 @@ export const useGameStore = create<GameState>((set, get) => {
 
     const maybeTriggerCornerKang = (pid: string): boolean => {
       const cur = get();
-      if (!cur.rules.enableKangMinigame || cur.kangGame) return false;
+      if (cur.kangGame || cur.hiloGame || cur.endgameVote) return false;
       const alive = cur.players.filter((p) => !p.bankrupt);
       if (alive.length < 2) return false;
       // Cooldown: at most once every 2 rounds so corners stay fun without stalling the board
       if (cur.roundNumber - cur.lastKangRound < 2 && cur.lastKangRound > 0) return false;
-      cur.startKangMinigame(pid);
+
+      const allowKang = cur.rules.enableKangMinigame;
+      const allowHiLo = cur.rules.enableHiLoMinigame;
+      if (!allowKang && !allowHiLo) return false;
+
+      let pick: 'kang' | 'hilo';
+      if (allowKang && allowHiLo) {
+        pick = cur.lastMinigameType === 'kang' ? 'hilo' : 'kang';
+      } else {
+        pick = allowKang ? 'kang' : 'hilo';
+      }
+
+      if (pick === 'hilo') {
+        cur.startHiLoMinigame();
+      } else {
+        cur.startKangMinigame(pid);
+      }
       return true;
     };
 
@@ -655,9 +720,9 @@ export const useGameStore = create<GameState>((set, get) => {
         return;
       }
       const hasCrown = s.rules.enableTreasures && player.unlockedTreasures.includes('darkblue');
-      const isSocialite = player.careerId === 'socialite';
+      const isTaxHalf = player.careerId === 'socialite' || player.careerId === 'muaythai';
       const rawTax = tile.taxAmount ?? 10000;
-      const finalTax = hasCrown || isSocialite ? Math.round(rawTax * 0.5) : rawTax;
+      const finalTax = hasCrown || isTaxHalf ? Math.round(rawTax * 0.5) : rawTax;
       sound.playAlert();
       set((cur) => ({
         players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash - finalTax } : p)),
@@ -686,10 +751,21 @@ export const useGameStore = create<GameState>((set, get) => {
         emitCashTransfer('bank', playerId, 2000, 'โบนัสหมอดู');
       }
       const deck = tile.type === 'chance' ? CHANCE_CARDS : TREASURE_CARDS;
-      const shuffled = [...deck].sort(() => Math.random() - 0.5);
-      const choices = shuffled.slice(0, 3);
+      // Non-repeating Shuffled Deck Queue so players experience all 58 cards before repeating!
+      let queue = tile.type === 'chance' ? [...get().chanceQueue] : [...get().treasureQueue];
+      if (queue.length < 3) {
+        const fresh = createShuffledCardIds(deck).filter((id) => !queue.includes(id));
+        queue = [...queue, ...fresh];
+      }
+      const pickedIds = queue.slice(0, 3);
+      const nextQueue = queue.slice(3);
+      const choices = pickedIds
+        .map((id) => deck.find((c) => c.id === id))
+        .filter((c): c is EventCard => Boolean(c));
+
       sound.playCardFlip();
       set({
+        ...(tile.type === 'chance' ? { chanceQueue: nextQueue } : { treasureQueue: nextQueue }),
         cardDraw: { deck: tile.type, choices, pickedIndex: null },
         activeCard: null,
         phase: 'action',
@@ -767,6 +843,45 @@ export const useGameStore = create<GameState>((set, get) => {
           }
           spawnCashPopup(player.name, total, 'คอนเสิร์ตซุปตาร์!');
         }
+      } else if (player.careerId === 'dj') {
+        const others = s.players.filter((p) => p.id !== playerId && !p.bankrupt);
+        const total = others.length * 1000;
+        if (total > 0) {
+          set((cur) => ({
+            players: cur.players.map((p) => {
+              if (p.id === playerId) return { ...p, cash: p.cash + total };
+              if (!p.bankrupt) return { ...p, cash: p.cash - 1000 };
+              return p;
+            }),
+          }));
+          recordTransaction(playerId, total, '🎧', `ดีเจเปิดปาร์ตี้ที่ ${tile.shortName}`, 'เพื่อนทุกคน');
+          for (const o of others) {
+            recordTransaction(o.id, -1000, '🎧', `ค่าเข้าปาร์ตี้ดีเจ ${player.name}`, player.name);
+            emitCashTransfer(o.id, playerId, 1000, 'ปาร์ตี้ดีเจ');
+          }
+          spawnCashPopup(player.name, total, 'ปาร์ตี้ดีเจ!');
+        }
+      } else if (player.careerId === 'esports' || player.careerId === 'barber') {
+        const bonus = 2500;
+        const em = player.careerId === 'esports' ? '🎮' : '💈';
+        const lbl = player.careerId === 'esports' ? 'สตรีมเกม' : 'ตัดผมคิวทอง';
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + bonus } : p)) }));
+        recordTransaction(playerId, bonus, em, `${lbl}ที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, bonus, lbl);
+        spawnCashPopup(player.name, bonus, `${lbl} +2.5K`);
+      } else if (player.careerId === 'mukbang' || player.careerId === 'durian_king') {
+        const bonus = 2000;
+        const em = player.careerId === 'mukbang' ? '🍜' : '🍈';
+        const lbl = player.careerId === 'mukbang' ? 'รีวิวอาหาร' : 'ขายทุเรียน';
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + bonus } : p)) }));
+        recordTransaction(playerId, bonus, em, `${lbl}ที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, bonus, lbl);
+        spawnCashPopup(player.name, bonus, `${lbl} +2K`);
+      } else if (player.careerId === 'commentator') {
+        set((cur) => ({ players: cur.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + 3000 } : p)) }));
+        recordTransaction(playerId, 3000, '⚽', `นักพากย์บอลที่ ${tile.shortName}`, 'อาชีพ');
+        emitCashTransfer('bank', playerId, 3000, 'ค่าพากย์บอล');
+        spawnCashPopup(player.name, 3000, 'ค่าพากย์ +3K');
       }
 
       const canUpgrade =
@@ -813,8 +928,15 @@ export const useGameStore = create<GameState>((set, get) => {
     const diceSum = s.dice[0] + s.dice[1];
     const rent = s.calculateRent(tile.id, diceSum, playerId);
 
-    // Career cashback when landing on OTHER player's land (Rider +2,000 / Police +1,500)!
-    const cashback = player.careerId === 'rider' ? 2000 : player.careerId === 'police' ? 1500 : 0;
+    // Career cashback when landing on OTHER player's land (Rider +2K / Police +1.5K / Commentator +1K)!
+    const cashback =
+      player.careerId === 'rider'
+        ? 2000
+        : player.careerId === 'police'
+          ? 1500
+          : player.careerId === 'commentator'
+            ? 1000
+            : 0;
 
     if (rent === 0) {
       pushLog('✨', `${player.name} ใช้สกิลอาชีพผ่าน ${tile.name} ฟรี!`, true);
@@ -863,6 +985,8 @@ export const useGameStore = create<GameState>((set, get) => {
     socket.off('reaction_received');
     socket.off('cash_transfer_received');
     socket.off('election_ballot_received');
+    socket.off('hilo_bet_received');
+    socket.off('endgame_vote_received');
     socket.off('room_error');
     socket.off('connect_error');
     socket.off('reconnect_failed');
@@ -999,6 +1123,32 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
     });
+
+    socket.on('hilo_bet_received', (bet: HiLoBet) => {
+      const st = get();
+      if (!st.hiloGame || st.hiloGame.status !== 'betting') return;
+      const nextBets = { ...st.hiloGame.bets, [bet.playerId]: bet };
+      set({ hiloGame: { ...st.hiloGame, bets: nextBets } });
+      if (st.isHost) {
+        const activeHumans = st.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
+        if (activeHumans.every((p) => Boolean(nextBets[p.id]))) {
+          get().rollHiLoRound();
+        }
+      }
+    });
+
+    socket.on('endgame_vote_received', ({ playerId, choice }: { playerId: string; choice: 'end' | 'continue' }) => {
+      const st = get();
+      if (!st.endgameVote) return;
+      const nextVotes = { ...st.endgameVote.votes, [playerId]: choice };
+      set({ endgameVote: { ...st.endgameVote, votes: nextVotes } });
+      if (st.isHost) {
+        const activeHumans = st.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
+        if (activeHumans.every((p) => Boolean(nextVotes[p.id]))) {
+          get().resolveEndgameVote();
+        }
+      }
+    });
   };
 
   return {
@@ -1026,7 +1176,13 @@ export const useGameStore = create<GameState>((set, get) => {
     election: null,
     activePolicy: null,
     kangGame: null,
+    hiloGame: null,
+    endgameVote: null,
+    nextEndgameVoteTurn: 150,
     lastKangRound: 0,
+    lastMinigameType: 'hilo',
+    chanceQueue: createShuffledCardIds(CHANCE_CARDS),
+    treasureQueue: createShuffledCardIds(TREASURE_CARDS),
 
     phase: 'idle',
     dice: [1, 1],
@@ -1115,7 +1271,13 @@ export const useGameStore = create<GameState>((set, get) => {
         election: null,
         activePolicy: null,
         kangGame: null,
+        hiloGame: null,
+        endgameVote: null,
+        nextEndgameVoteTurn: 150,
         lastKangRound: 0,
+        lastMinigameType: 'hilo',
+        chanceQueue: createShuffledCardIds(CHANCE_CARDS),
+        treasureQueue: createShuffledCardIds(TREASURE_CARDS),
         phase: 'idle',
         dice: [1, 1],
         doublesCount: 0,
@@ -1214,6 +1376,13 @@ export const useGameStore = create<GameState>((set, get) => {
         freeParkingPot: 10000,
         banksState: createInitialBanksState(),
         stocksState: createInitialStocksState(),
+        hiloGame: null,
+        endgameVote: null,
+        nextEndgameVoteTurn: 150,
+        lastKangRound: 0,
+        lastMinigameType: 'hilo',
+        chanceQueue: createShuffledCardIds(CHANCE_CARDS),
+        treasureQueue: createShuffledCardIds(TREASURE_CARDS),
         phase: 'idle',
         logs: [makeLog('🎡', `เริ่มหมุนวงล้อสุ่มอาชีพห้อง #${s.roomCode}!`)],
         transactions: initialTx,
@@ -1625,7 +1794,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       clearAutoTurnTimer();
       const s = get();
-      if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw) return;
+      if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.hiloGame || s.endgameVote) return;
 
       const currentPlayer = s.players[s.currentPlayerIndex];
       if (!currentPlayer) return;
@@ -1767,18 +1936,29 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
+      const nextTurnCount = s.turnCount + 1;
+      const shouldTriggerEndgameVote = nextTurnCount >= s.nextEndgameVoteTurn && !s.endgameVote;
+      const nextEndgameVote: EndgameVoteState | null = shouldTriggerEndgameVote
+        ? { turnMilestone: s.nextEndgameVoteTurn, votes: {}, startedAt: Date.now() }
+        : s.endgameVote;
+      if (shouldTriggerEndgameVote) {
+        sound.playFanfare();
+        pushLog('🏁', `ครบ ${s.nextEndgameVoteTurn} ตาแล้ว! เปิดโหวตว่าจะจบเกมนับทรัพย์สิน หรือเล่นต่ออีก 5 รอบ!`, true);
+      }
+
       const nextPlayer = nextPlayers[nextIdx];
       set({
         players: nextPlayers,
         currentPlayerIndex: nextIdx,
         roundNumber: nextRound,
-        turnCount: s.turnCount + 1,
+        turnCount: nextTurnCount,
         activeFestival: nextFestival,
         banksState: nextBanksState,
         stocksState: nextStocksState,
         marketHeadline: nextHeadline,
         activePolicy: nextPolicy,
         election: nextElection,
+        endgameVote: nextEndgameVote,
         phase: 'idle',
         doublesCount: 0,
         canRollAgain: false,
@@ -2043,7 +2223,10 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = s.players[s.currentPlayerIndex];
       const st = STOCKS.find((x) => x.id === stockId);
       const rawPrice = s.stocksState[stockId]?.price ?? st?.initialPrice ?? 0;
-      const price = player?.careerId === 'trader' ? Math.round(rawPrice * 0.9) : rawPrice;
+      const hasStockDiscount =
+        player?.careerId === 'trader' ||
+        (player?.careerId === 'esports' && (st?.category === 'crypto' || st?.id === 'tech' || st?.id === 'nvda' || st?.id === 'delta' || st?.id === 'advanc'));
+      const price = hasStockDiscount ? Math.round(rawPrice * 0.9) : rawPrice;
       const cost = price * shares;
       if (!player || !st || shares <= 0 || player.cash < cost) return;
 
@@ -2337,6 +2520,7 @@ export const useGameStore = create<GameState>((set, get) => {
       sound.playFanfare();
       set({
         lastKangRound: s.roundNumber,
+        lastMinigameType: 'kang',
         kangGame: {
           status: 'playing',
           playerIds,
@@ -2526,11 +2710,263 @@ export const useGameStore = create<GameState>((set, get) => {
       scheduleAutoNextTurn(750);
     },
 
+    startHiLoMinigame: () => {
+      const s = get();
+      const alive = s.players.filter((p) => !p.bankrupt);
+      if (alive.length < 2) return;
+      const cumulativeNet: Record<string, number> = {};
+      for (const p of alive) cumulativeNet[p.id] = 0;
+
+      sound.playFanfare();
+      set({
+        lastKangRound: s.roundNumber,
+        lastMinigameType: 'hilo',
+        hiloGame: {
+          round: 1,
+          maxRounds: 3,
+          status: 'betting',
+          bets: {},
+          dice: [1, 2, 3],
+          cumulativeNet,
+          roundLog: ['🎲 เปิดวงไฮโลไทย 3 ตา! บังคับแทงขั้นต่ำตาละ 10K ขึ้นไป!'],
+        },
+      });
+      pushLog('🎲', 'ตกมุมกระดาน! บังคับเล่นไฮโลไทย 3 ตา (เดิมพันขั้นต่ำ 10K)!', true);
+      broadcastSync();
+    },
+
+    submitHiLoBet: (betType, amount, overridePlayerId) => {
+      const s = get();
+      const hg = s.hiloGame;
+      if (!hg || hg.status !== 'betting') return;
+
+      const bettor = overridePlayerId
+        ? s.players.find((p) => p.id === overridePlayerId)
+        : s.playMode === 'online'
+          ? s.players.find((p) => p.id === s.myPlayerId)
+          : s.players.find((p) => !p.bankrupt && !p.isAI && !hg.bets[p.id]);
+      if (!bettor || bettor.bankrupt) return;
+
+      const clampedAmount = Math.max(10000, Math.round(amount / 1000) * 1000);
+      const bet: HiLoBet = { playerId: bettor.id, betType, amount: clampedAmount };
+      const nextBets = { ...hg.bets, [bettor.id]: bet };
+
+      set({ hiloGame: { ...hg, bets: nextBets } });
+      sound.playHop();
+
+      if (s.playMode === 'online' && s.roomCode) {
+        const socket = getSocket();
+        if (socket.connected) {
+          socket.emit('submit_hilo_bet', { roomCode: s.roomCode, bet });
+        }
+        if (s.isHost) {
+          const activeHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
+          if (activeHumans.every((p) => Boolean(nextBets[p.id]))) {
+            get().rollHiLoRound();
+          }
+        }
+        return;
+      }
+
+      const remainingHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && !nextBets[p.id]);
+      if (remainingHumans.length === 0) {
+        get().rollHiLoRound();
+      }
+    },
+
+    rollHiLoRound: () => {
+      const s = get();
+      const hg = s.hiloGame;
+      if (!hg || hg.status !== 'betting') return;
+      if (s.playMode === 'online' && !s.isHost) return;
+
+      // Auto-bet 10K for AI or timed-out players
+      const finalBets: Record<string, HiLoBet> = { ...hg.bets };
+      const randomChoices: HiLoBetType[] = ['high', 'low', 'high', 'low', '1', '2', '3', '4', '5', '6', 'eleven'];
+      for (const p of s.players) {
+        if (p.bankrupt) continue;
+        if (!finalBets[p.id]) {
+          const pick = randomChoices[Math.floor(Math.random() * randomChoices.length)];
+          finalBets[p.id] = { playerId: p.id, betType: pick, amount: 10000 };
+        }
+      }
+
+      const d1 = Math.floor(Math.random() * 6) + 1;
+      const d2 = Math.floor(Math.random() * 6) + 1;
+      const d3 = Math.floor(Math.random() * 6) + 1;
+      const sum = d1 + d2 + d3;
+      const isTriple = d1 === d2 && d2 === d3;
+      const isEleven = sum === 11;
+      const isHigh = sum >= 12 && !isTriple;
+      const isLow = sum <= 10 && !isTriple;
+
+      const nextCum = { ...hg.cumulativeNet };
+      const logs: string[] = [
+        `🎲 ตาที่ ${hg.round}/${hg.maxRounds}: ออก [${d1}-${d2}-${d3}] รวม ${sum} (${
+          isTriple ? '🔥 ตอง!' : isEleven ? '⚡ 11 ไฮโล!' : isHigh ? '🔺 สูง' : '🔻 ต่ำ'
+        })`,
+      ];
+
+      const deltas: Record<string, number> = {};
+      for (const p of s.players) {
+        if (p.bankrupt) continue;
+        const bet = finalBets[p.id];
+        if (!bet) continue;
+        let multiplier = -1; // lose stake
+        if (bet.betType === 'triple') {
+          multiplier = isTriple ? 10 : -1;
+        } else if (bet.betType === 'eleven') {
+          multiplier = isEleven ? 5 : -1;
+        } else if (bet.betType === 'high') {
+          multiplier = isHigh ? 1 : -1;
+        } else if (bet.betType === 'low') {
+          multiplier = isLow ? 1 : -1;
+        } else {
+          const targetNum = Number(bet.betType);
+          const matches = [d1, d2, d3].filter((x) => x === targetNum).length;
+          multiplier = matches > 0 ? matches : -1;
+        }
+
+        const delta = bet.amount * multiplier;
+        deltas[p.id] = delta;
+        nextCum[p.id] = (nextCum[p.id] || 0) + delta;
+
+        if (delta > 0) {
+          recordTransaction(p.id, delta, '🎲', `ชนะไฮโล ตาที่ ${hg.round} (${bet.betType})`, 'วงไฮโล');
+          emitCashTransfer('bank', p.id, delta, 'ชนะไฮโล!');
+          logs.push(`🤑 ${p.name} แทง ${bet.betType} (${formatBaht(bet.amount)}) ชนะ +${formatBaht(delta)}!`);
+        } else {
+          recordTransaction(p.id, delta, '🎲', `เสียไฮโล ตาที่ ${hg.round} (${bet.betType})`, 'วงไฮโล');
+          emitCashTransfer(p.id, 'bank', Math.abs(delta), 'เสียไฮโล');
+          logs.push(`💸 ${p.name} แทง ${bet.betType} (${formatBaht(bet.amount)}) เสีย ${formatBaht(delta)}`);
+        }
+      }
+
+      sound.playFanfare();
+      set((cur) => ({
+        players: cur.players.map((p) => (deltas[p.id] ? { ...p, cash: p.cash + deltas[p.id] } : p)),
+        hiloGame: {
+          ...hg,
+          bets: finalBets,
+          dice: [d1, d2, d3],
+          cumulativeNet: nextCum,
+          roundLog: logs,
+          status: hg.round >= hg.maxRounds ? 'summary' : 'round_result',
+        },
+      }));
+      broadcastSync();
+    },
+
+    nextHiLoRound: () => {
+      const s = get();
+      const hg = s.hiloGame;
+      if (!hg || hg.status !== 'round_result') return;
+      if (s.playMode === 'online' && !s.isHost) return;
+      set({
+        hiloGame: {
+          ...hg,
+          round: hg.round + 1,
+          status: 'betting',
+          bets: {},
+          roundLog: [`🎲 เริ่มตาที่ ${hg.round + 1}/${hg.maxRounds}! ลงเดิมพันขั้นต่ำ 10K เลย!`],
+        },
+      });
+      broadcastSync();
+    },
+
+    closeHiLoMinigame: () => {
+      const s = get();
+      if (!s.hiloGame || s.hiloGame.status !== 'summary') return;
+      set({ hiloGame: null });
+      broadcastSync();
+      scheduleAutoNextTurn(750);
+    },
+
+    submitEndgameVote: (choice, overridePlayerId) => {
+      const s = get();
+      if (!s.endgameVote) return;
+      const voter = overridePlayerId
+        ? s.players.find((p) => p.id === overridePlayerId)
+        : s.playMode === 'online'
+          ? s.players.find((p) => p.id === s.myPlayerId)
+          : s.players.find((p) => !p.bankrupt && !p.isAI && !s.endgameVote!.votes[p.id]);
+      if (!voter || voter.bankrupt) return;
+
+      const nextVotes = { ...s.endgameVote.votes, [voter.id]: choice };
+      set({ endgameVote: { ...s.endgameVote, votes: nextVotes } });
+      sound.playHop();
+
+      if (s.playMode === 'online' && s.roomCode) {
+        const socket = getSocket();
+        if (socket.connected) {
+          socket.emit('submit_endgame_vote', { roomCode: s.roomCode, playerId: voter.id, choice });
+        }
+        if (s.isHost) {
+          const activeHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
+          if (activeHumans.every((p) => Boolean(nextVotes[p.id]))) {
+            get().resolveEndgameVote();
+          }
+        }
+        return;
+      }
+
+      const remainingHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && !nextVotes[p.id]);
+      if (remainingHumans.length === 0) {
+        get().resolveEndgameVote();
+      }
+    },
+
+    resolveEndgameVote: () => {
+      const s = get();
+      if (!s.endgameVote) return;
+      if (s.playMode === 'online' && !s.isHost) return;
+
+      const finalVotes: Record<string, 'end' | 'continue'> = { ...s.endgameVote.votes };
+      const alive = s.players.filter((p) => !p.bankrupt);
+      for (const p of alive) {
+        if (!finalVotes[p.id]) {
+          finalVotes[p.id] = 'end';
+        }
+      }
+
+      let endVotes = 0;
+      let contVotes = 0;
+      for (const v of Object.values(finalVotes)) {
+        if (v === 'end') endVotes += 1;
+        else contVotes += 1;
+      }
+
+      if (endVotes >= contVotes) {
+        // End game & crown richest player by Total Net Worth!
+        const ranked = [...alive].sort((a, b) => s.getPlayerNetWorth(b.id) - s.getPlayerNetWorth(a.id));
+        const champion = ranked[0] ?? null;
+        sound.playFanfare();
+        set({
+          endgameVote: null,
+          winner: champion,
+          screen: 'gameover',
+        });
+        pushLog('🏆', `โหวตจบเกมชนะ (${endVotes}-${contVotes})! ${champion?.name} ครองแชมป์มหาเศรษฐีด้วยทรัพย์สินรวมสูงสุด!`, true);
+        broadcastSync();
+      } else {
+        // Continue for 5 more full rounds!
+        const extraTurns = Math.max(5, 5 * alive.length);
+        const nextMilestone = s.turnCount + extraTurns;
+        sound.playFanfare();
+        set({
+          endgameVote: null,
+          nextEndgameVoteTurn: nextMilestone,
+        });
+        pushLog('🎲', `โหวตเล่นต่อชนะ (${contVotes}-${endVotes})! ลุยกันต่ออีก 5 รอบ (โหวตใหม่ตาที่ ${nextMilestone})!`, true);
+        broadcastSync();
+      }
+    },
+
     payBail: () => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const bailCost = player?.careerId === 'doctor' ? 0 : 5000;
+      const bailCost = player?.careerId === 'doctor' || player?.careerId === 'detective' ? 0 : 5000;
       if (!player || !player.inJail || player.cash < bailCost) return;
 
       set((cur) => ({
@@ -2769,7 +3205,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     getMaxLoanAmount: (playerId) => {
       const nw = get().getPlayerNetWorth(playerId);
-      return Math.max(50000, Math.floor((nw * 0.5) / 5000) * 5000);
+      return Math.max(40000, Math.floor((nw * 0.4) / 5000) * 5000);
     },
 
     ownsFullGroup: (playerId, group) => {
@@ -2814,14 +3250,14 @@ export const useGameStore = create<GameState>((set, get) => {
 
       let rent = 0;
       if (tile.type === 'station') {
-        if (payer?.careerId === 'pilot') return 0; // Pilot flies free!
+        if (payer?.careerId === 'pilot' || payer?.careerId === 'astronaut') return 0; // Pilot/Astronaut flies free!
         const ownedStations = [5, 15, 25, 35].filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = [0, 2500, 5000, 10000, 20000][ownedStations] ?? 2500;
         if (s.rules.enableTreasures && payer?.unlockedTreasures.includes('yellow')) {
           rent = Math.round(rent * 0.5);
         }
       } else if (tile.type === 'utility') {
-        if (payer?.careerId === 'programmer') return 0; // Programmer uses EV/5G free!
+        if (payer?.careerId === 'programmer' || payer?.careerId === 'astronaut') return 0; // Programmer/Astronaut free!
         const ownedUtils = [12, 28].filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = diceSum * (ownedUtils >= 2 ? 1000 : 400);
       } else if (tile.type === 'property' && tile.rent) {
@@ -2835,15 +3271,23 @@ export const useGameStore = create<GameState>((set, get) => {
 
       // Owner Career Buffs
       if (prop.houses > 0) {
-        if (owner.careerId === 'hotel_tycoon') rent = Math.round(rent * 1.2);
+        if (owner.careerId === 'hotel_tycoon' || owner.careerId === 'muaythai') rent = Math.round(rent * 1.2);
         else if (owner.careerId === 'architect') rent = Math.round(rent * 1.15);
       }
 
       // Payer Career Discounts
       if (payer?.careerId === 'influencer') rent = Math.round(rent * 0.7);
-      else if (payer?.careerId === 'lawyer') rent = Math.round(rent * 0.75);
-      else if (payer?.careerId === 'doctor' || payer?.careerId === 'fortuneteller') rent = Math.round(rent * 0.8);
-      else if (payer?.careerId === 'live_seller') rent = Math.round(rent * 0.9);
+      else if (payer?.careerId === 'lawyer' || payer?.careerId === 'detective') rent = Math.round(rent * 0.75);
+      else if (
+        payer?.careerId === 'doctor' ||
+        payer?.careerId === 'fortuneteller' ||
+        payer?.careerId === 'mukbang' ||
+        payer?.careerId === 'barber'
+      ) {
+        rent = Math.round(rent * 0.8);
+      } else if (payer?.careerId === 'whitehat') {
+        rent = Math.round(rent * 0.85);
+      } else if (payer?.careerId === 'live_seller') rent = Math.round(rent * 0.9);
       else if (payer?.careerId === 'tuktuk_driver' && (tile.id === 37 || tile.id === 39 || tile.type === 'station')) {
         rent = Math.round(rent * 0.6);
       }
@@ -2861,6 +3305,12 @@ export const useGameStore = create<GameState>((set, get) => {
 
       if (s.activePolicy?.partyId === 'mookata') {
         rent = Math.round(rent * 0.8);
+      }
+
+      // Rent Inflation (starts Round 10: +10% every 5 rounds so endgame has real bankruptcy stakes!)
+      if (s.roundNumber >= 10) {
+        const inflationSteps = Math.floor((s.roundNumber - 5) / 5);
+        rent = Math.round(rent * (1 + inflationSteps * 0.1));
       }
 
       return rent;

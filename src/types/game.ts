@@ -208,6 +208,30 @@ export interface KangGameState {
   payoutSummary: string[];
 }
 
+export type HiLoBetType = 'high' | 'low' | 'eleven' | 'triple' | '1' | '2' | '3' | '4' | '5' | '6';
+
+export interface HiLoBet {
+  playerId: string;
+  betType: HiLoBetType;
+  amount: number; // minimum 10,000
+}
+
+export interface HiLoState {
+  round: number; // 1..3
+  maxRounds: number; // 3
+  status: 'betting' | 'rolling' | 'round_result' | 'summary';
+  bets: Record<string, HiLoBet>; // playerId -> bet for current round
+  dice: [number, number, number];
+  cumulativeNet: Record<string, number>; // playerId -> total won/lost across 3 rounds
+  roundLog: string[];
+}
+
+export interface EndgameVoteState {
+  turnMilestone: number;
+  votes: Record<string, 'end' | 'continue'>;
+  startedAt: number;
+}
+
 export interface GameRules {
   startingCash: number;
   freeParkingJackpot: boolean;
@@ -217,4 +241,5 @@ export interface GameRules {
   allowBuildWithoutMonopoly: boolean;
   enableElection: boolean;
   enableKangMinigame: boolean;
+  enableHiLoMinigame: boolean;
 }
