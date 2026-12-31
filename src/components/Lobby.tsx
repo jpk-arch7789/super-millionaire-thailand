@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, ChevronDown, Copy, Play, Settings2, Share2, Sparkles, Users, Wifi } from 'lucide-react';
+import { BookOpen, ChevronDown, Copy, Map as MapIcon, Play, Settings2, Share2, Sparkles, Users, Wifi } from 'lucide-react';
+import { GAME_MAPS, getMapById, MapCategory } from '../data/mapsData';
 import { useGameStore } from '../store/gameStore';
 import { TokenStyle } from '../types/game';
 import { ChibiAvatar } from './ChibiAvatar';
@@ -40,6 +41,7 @@ export const Lobby: React.FC = () => {
   const [passAndPlay, setPassAndPlay] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [mapCat, setMapCat] = useState<MapCategory>('thailand');
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -177,6 +179,60 @@ export const Lobby: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          {/* 20-Map Selector (48 Tiles per Map!) */}
+          <div className="bg-sky-50 border-2 border-sky-200 rounded-2xl p-2.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-sky-900 flex items-center gap-1">
+                <MapIcon className="w-3.5 h-3.5 text-sky-600" /> เลือกแมพ (20 แมพ • 48 ช่อง)
+              </span>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">
+                {getMapById(rules.mapId).emoji} {getMapById(rules.mapId).shortName}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'thailand', label: '🇹🇭 ไทย/ภาค (7)' },
+                  { id: 'district', label: '🏘️ อำเภอ/ตลาด (5)' },
+                  { id: 'world', label: '✈️ ต่างประเทศ (8)' },
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setMapCat(c.id)}
+                  className={`py-1 rounded-xl text-[10px] font-black transition ${
+                    mapCat === c.id ? 'bg-sky-600 text-white shadow' : 'bg-white text-slate-600 border border-sky-100'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {GAME_MAPS.filter((m) => m.category === mapCat).map((m) => {
+                const selected = rules.mapId === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setRules({ mapId: m.id })}
+                    className={`px-2.5 py-1.5 rounded-xl border-2 text-left shrink-0 transition ${
+                      selected
+                        ? 'bg-amber-100 border-amber-500 text-slate-950 shadow'
+                        : 'bg-white border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="text-xs font-black whitespace-nowrap">
+                      {m.emoji} {m.shortName}
+                    </div>
+                    <div className="text-[9px] text-slate-500 truncate max-w-[115px]">{m.subtitle}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -394,15 +450,6 @@ export const Lobby: React.FC = () => {
                       className="accent-emerald-500 w-4 h-4"
                     />
                     <span>🃏 มินิเกมไพ่แคง 52 ใบเมื่อตก 4 มุม (ชนะรับคนละ 10K!)</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer col-span-2">
-                    <input
-                      type="checkbox"
-                      checked={rules.enableHiLoMinigame}
-                      onChange={(e) => setRules({ enableHiLoMinigame: e.target.checked })}
-                      className="accent-amber-500 w-4 h-4"
-                    />
-                    <span>🎲 มินิเกมไฮโลไทย 3 ตาเมื่อตก 4 มุม (บังคับแทงขั้นต่ำ 10K!)</span>
                   </label>
                 </div>
               </div>

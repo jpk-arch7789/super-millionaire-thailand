@@ -1,13 +1,21 @@
 import { create } from 'zustand';
-import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
+import {
+  BOARD_SIZE,
+  getBoardTiles,
+  getGroupTileIds,
+  JAIL_TILE_ID,
+  STATION_TILE_IDS,
+  UTILITY_TILE_IDS,
+} from '../data/boardData';
 import { CHANCE_CARDS, FESTIVAL_EVENTS, TREASURE_CARDS } from '../data/cardsData';
 import { getCareerById } from '../data/careersData';
-import { ELECTION_PARTIES, getElectionParty } from '../data/electionData';
-import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
+import { ELECTION_PARTIES, getElectionParty, pickElectionCandidates } from '../data/electionData';
+import { BANKS, BUSINESSES, getBankLoanRule, STOCKS } from '../data/financeData';
 import { calcHandPoints, createShuffled52Deck, PlayingCard, Rank } from '../data/kangDeck';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import {
   ActivePolicy,
+  BankLoanRecord,
   BankRuntimeState,
   CashTransferEvent,
   ColorGroup,
@@ -18,9 +26,6 @@ import {
   EventCard,
   FestivalEvent,
   GameRules,
-  HiLoBet,
-  HiLoBetType,
-  HiLoState,
   KangGameState,
   Player,
   PropertyState,
@@ -95,11 +100,9 @@ export interface GameState {
   election: ElectionState | null;
   activePolicy: ActivePolicy | null;
   kangGame: KangGameState | null;
-  hiloGame: HiLoState | null;
   endgameVote: EndgameVoteState | null;
   nextEndgameVoteTurn: number;
   lastKangRound: number;
-  lastMinigameType: 'kang' | 'hilo';
   chanceQueue: string[];
   treasureQueue: string[];
 
@@ -162,7 +165,10 @@ export interface GameState {
   unmortgageProperty: (tileId: number) => void;
 
   takeBankLoan: (amount: number) => void;
+  takeBankLoanFromBank: (bankId: string, amount: number) => void;
   repayBankLoan: (amount: number) => void;
+  repayBankLoanById: (loanId: string, amount: number) => void;
+  rehabCreditBureau: () => void;
   depositToBank: (bankId: string, amount: number) => void;
   withdrawFromBank: (bankId: string, amount: number) => void;
   buyStock: (stockId: string, shares: number) => void;
@@ -177,11 +183,6 @@ export interface GameState {
   kangDiscardRank: (rank: Rank) => void;
   kangCallKang: () => void;
   closeKangMinigame: () => void;
-  startHiLoMinigame: () => void;
-  submitHiLoBet: (betType: HiLoBetType, amount: number, overridePlayerId?: string) => void;
-  rollHiLoRound: () => void;
-  nextHiLoRound: () => void;
-  closeHiLoMinigame: () => void;
   submitEndgameVote: (choice: 'end' | 'continue', overridePlayerId?: string) => void;
   resolveEndgameVote: () => void;
 
@@ -211,6 +212,7 @@ export interface GameState {
 }
 
 const DEFAULT_RULES: GameRules = {
+  mapId: 'thailand_classic',
   startingCash: 150000,
   freeParkingJackpot: true,
   enableTreasures: true,
@@ -219,7 +221,6 @@ const DEFAULT_RULES: GameRules = {
   allowBuildWithoutMonopoly: true,
   enableElection: true,
   enableKangMinigame: true,
-  enableHiLoMinigame: true,
 };
 
 function createShuffledCardIds(cards: EventCard[]): string[] {
@@ -231,14 +232,18 @@ function createShuffledCardIds(cards: EventCard[]): string[] {
   return arr;
 }
 
-function createInitialProperties(): Record<number, PropertyState> {
+function createInitialProperties(mapId?: string): Record<number, PropertyState> {
   const props: Record<number, PropertyState> = {};
-  for (const tile of BOARD_TILES) {
+  for (const tile of getBoardTiles(mapId)) {
     if (tile.type === 'property' || tile.type === 'station' || tile.type === 'utility') {
       props[tile.id] = { ownerId: null, houses: 0, mortgaged: false };
     }
   }
   return props;
+}
+
+function clampCredit(score: number): number {
+  return Math.max(300, Math.min(900, Math.round(score)));
 }
 
 function createInitialBanksState(): Record<string, BankRuntimeState> {
@@ -396,11 +401,9 @@ export const useGameStore = create<GameState>((set, get) => {
             election: s.election,
             activePolicy: s.activePolicy,
             kangGame: s.kangGame,
-            hiloGame: s.hiloGame,
             endgameVote: s.endgameVote,
             nextEndgameVoteTurn: s.nextEndgameVoteTurn,
             lastKangRound: s.lastKangRound,
-            lastMinigameType: s.lastMinigameType,
             phase: s.phase,
             dice: s.dice,
             doublesCount: s.doublesCount,
@@ -427,7 +430,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const s = get();
       if (s.screen !== 'playing' || s.phase !== 'action') return;
       if (!isLocalOrMyTurn()) return;
-      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.hiloGame || s.endgameVote) return;
+      if (s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.endgameVote) return;
 
       const cur = s.players[s.currentPlayerIndex];
       if (!cur) return;
@@ -462,7 +465,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     for (const g of groups) {
       if (player.unlockedTreasures.includes(g)) continue;
-      const ids = getGroupTileIds(g);
+      const ids = getGroupTileIds(g, s.rules.mapId);
       const ownedCount = ids.filter((id) => s.properties[id]?.ownerId === playerId).length;
       if (ownedCount >= 2 || forceUnlockGroup === g) {
         newlyUnlocked.push(g);
@@ -498,14 +501,14 @@ export const useGameStore = create<GameState>((set, get) => {
     const treasureHunterBonus = s.rules.enableTreasures && player.unlockedTreasures.length >= 3 ? 5000 : 0;
     const pilotBonus = player.careerId === 'pilot' ? 3000 : 0;
     const durianBonus = player.careerId === 'durian_king' ? 5000 : 0;
-    const travelPolicyBonus = s.activePolicy?.partyId === 'travel' ? 10000 : 0;
+    const travelPolicyBonus = s.activePolicy?.effectType === 'start_bonus' ? 10000 : 0;
 
-    // Bank Deposit Interest (only from non-collapsed banks! Banker/Whitehat +5%, Fintech Policy +10%!)
+    // Bank Deposit Interest (only from non-collapsed banks! Banker/Whitehat +5%, Policy +10%!)
     let depositInterest = 0;
-    const deposits = player.deposits || {};
+    const deposits = { ...(player.deposits || {}) };
     const extraBankerRate =
       (player.careerId === 'banker' || player.careerId === 'whitehat' ? 0.05 : 0) +
-      (s.activePolicy?.partyId === 'fintech' ? 0.1 : 0);
+      (s.activePolicy?.effectType === 'deposit_bonus' ? 0.1 : 0);
     for (const bank of BANKS) {
       const depAmt = deposits[bank.id] || 0;
       if (depAmt > 0 && !s.banksState[bank.id]?.collapsed) {
@@ -513,44 +516,153 @@ export const useGameStore = create<GameState>((set, get) => {
       }
     }
 
-    // Side Business Passive Income (Programmer gets +15%!)
+    // Side Business Passive Income (frozen if steady bank debt collection triggered!)
     let businessIncome = 0;
-    for (const bizId of player.businesses || []) {
-      const biz = BUSINESSES.find((b) => b.id === bizId);
-      if (biz) businessIncome += biz.incomePerLap;
-    }
-    if (player.careerId === 'programmer' && businessIncome > 0) {
-      businessIncome = Math.round(businessIncome * 1.15);
+    const isDivFrozen = (player.dividendFrozenRounds || 0) > 0;
+    if (!isDivFrozen) {
+      for (const bizId of player.businesses || []) {
+        const biz = BUSINESSES.find((b) => b.id === bizId);
+        if (biz) businessIncome += biz.incomePerLap;
+      }
+      if (player.careerId === 'programmer' && businessIncome > 0) {
+        businessIncome = Math.round(businessIncome * 1.15);
+      }
+      if (s.activePolicy?.effectType === 'business_bonus' && businessIncome > 0) {
+        businessIncome = Math.round(businessIncome * 1.25);
+      }
     }
 
     const totalGain = baseBonus + treasureBonus + treasureHunterBonus + pilotBonus + durianBonus + travelPolicyBonus + depositInterest + businessIncome;
 
+    // Process Bank-Specific Loans & 4 Distinct Debt Collection Styles + Credit Bureau!
+    const existingLoans: BankLoanRecord[] = [...(player.bankLoans || [])];
+    if (existingLoans.length === 0 && player.loan > 0) {
+      existingLoans.push({
+        id: 'legacy-loan',
+        bankId: 'siam',
+        bankName: 'ธนาคารออมทรัพย์สยาม',
+        bankTier: 'steady',
+        principal: player.loan,
+        interestRate: 0.1,
+        roundsLeft: Math.max(1, player.loanRoundsLeft || 5),
+      });
+    }
+
     let loanInterest = 0;
-    let loanForeclosed = 0;
-    let newLoan = player.loan;
-    let newLoanRounds = player.loanRoundsLeft;
-    if (player.loan > 0) {
-      const hasRedTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('red');
-      const isBanker = player.careerId === 'banker';
-      const rate = hasRedTreasure || isBanker ? 0.05 : 0.1;
-      loanInterest = Math.round(player.loan * rate);
-      newLoanRounds = Math.max(0, player.loanRoundsLeft - 1);
-      // Mandatory Loan Foreclosure when 5-round term expires!
-      if (newLoanRounds === 0) {
-        loanForeclosed = player.loan;
-        newLoan = 0;
+    let cashDeductionFromLoans = 0;
+    let creditScore = player.creditScore ?? 700;
+    let nextDivFrozen = Math.max(0, (player.dividendFrozenRounds || 0) - 1);
+    let sentToJailByCollector = false;
+    let updatedProps = s.properties;
+    let propsChanged = false;
+    const survivingLoans: BankLoanRecord[] = [];
+    const hasRedTreasure = s.rules.enableTreasures && player.unlockedTreasures.includes('red');
+    const isBanker = player.careerId === 'banker';
+
+    let projectedCash = player.cash + totalGain;
+
+    if (existingLoans.length === 0) {
+      creditScore = clampCredit(creditScore + 15);
+    } else {
+      for (const ln of existingLoans) {
+        const effRate = Math.max(0.03, ln.interestRate - (hasRedTreasure || isBanker ? 0.04 : 0));
+        const interest = Math.round(ln.principal * effRate);
+        loanInterest += interest;
+        projectedCash -= interest;
+        const left = ln.roundsLeft - 1;
+
+        if (left > 0) {
+          if (left === 1 && ln.bankTier === 'safe') {
+            pushLog('✉️', `${ln.bankName} ส่งจดหมายแจ้งเตือน ${player.name}: หนี้ ${formatBaht(ln.principal)} ครบกำหนดรอบหน้า!`);
+          }
+          survivingLoans.push({ ...ln, roundsLeft: left });
+        } else {
+          if (projectedCash >= ln.principal) {
+            cashDeductionFromLoans += ln.principal;
+            projectedCash -= ln.principal;
+            creditScore = clampCredit(creditScore + 40);
+            recordTransaction(playerId, -ln.principal, '✅', `ชำระคืนเงินต้น ${ln.bankName} ตรงเวลา (+40 บูโร!)`, ln.bankName);
+            emitCashTransfer(playerId, 'bank', ln.principal, 'ปิดหนี้ตรงเวลา');
+            pushLog('✅', `${player.name} ปิดหนี้ ${ln.bankName} ตรงเวลา ${formatBaht(ln.principal)} (+40 เครดิตบูโร!)`, true);
+          } else {
+            sound.playAlert();
+            if (ln.bankTier === 'safe') {
+              cashDeductionFromLoans += ln.principal;
+              projectedCash -= ln.principal;
+              creditScore = clampCredit(creditScore - 120);
+              recordTransaction(playerId, -ln.principal, '🛡️', `${ln.bankName} หักเงินต้นคืนครบกำหนด (-120 บูโร)`, ln.bankName);
+              pushLog('🛡️', `${ln.bankName} ทวงหนี้สุภาพ: หักเงินต้น ${player.name} ${formatBaht(ln.principal)} (-120 เครดิตบูโร!)`, true);
+            } else if (ln.bankTier === 'steady') {
+              const penalty = Math.round(ln.principal * 0.2);
+              const totalDue = ln.principal + penalty;
+              cashDeductionFromLoans += totalDue;
+              projectedCash -= totalDue;
+              nextDivFrozen = Math.max(nextDivFrozen, 1);
+              creditScore = clampCredit(creditScore - 140);
+              recordTransaction(playerId, -totalDue, '📞', `${ln.bankName} โทรจิก! ปรับล่าช้า +20% & อายัดปันผล (-140 บูโร)`, ln.bankName);
+              pushLog('📞', `${ln.bankName} โทรจิกทวงหนี้ ${player.name}! คิดค่าปรับ +20% + อายัดปันผลธุรกิจ 1 รอบ (-140 บูโร!)`, true);
+            } else if (ln.bankTier === 'fintech') {
+              let remainingDue = ln.principal;
+              let drainedTotal = 0;
+              for (const [bId, depAmt] of Object.entries(deposits)) {
+                if (remainingDue <= 0) break;
+                if (depAmt > 0 && !s.banksState[bId]?.collapsed) {
+                  const take = Math.min(depAmt, remainingDue);
+                  deposits[bId] = depAmt - take;
+                  if (deposits[bId] <= 0) delete deposits[bId];
+                  remainingDue -= take;
+                  drainedTotal += take;
+                }
+              }
+              cashDeductionFromLoans += remainingDue;
+              projectedCash -= remainingDue;
+              creditScore = clampCredit(creditScore - 150);
+              recordTransaction(playerId, -ln.principal, '📢', `${ln.bankName} ประจาน+ดูดเงินฝาก ${formatBaht(drainedTotal)}! (-150 บูโร)`, ln.bankName);
+              pushLog('📢', `ข่าวฉาว! ${ln.bankName} ประจาน ${player.name} ทั้งห้อง & ดูดเงินฝากธนาคารอื่น ${formatBaht(drainedTotal)} (-150 บูโร!)`, true);
+            } else {
+              creditScore = clampCredit(creditScore - 180);
+              const ownedIds = Object.entries(updatedProps)
+                .filter(([, pr]) => pr.ownerId === playerId)
+                .map(([idStr]) => Number(idStr));
+              if (ownedIds.length > 0) {
+                const seizedId = ownedIds[Math.floor(Math.random() * ownedIds.length)];
+                const seizedTile = getBoardTiles(s.rules.mapId)[seizedId];
+                updatedProps = { ...updatedProps, [seizedId]: { ownerId: null, houses: 0, mortgaged: false } };
+                propsChanged = true;
+                recordTransaction(playerId, 0, '🕶️', `${ln.bankName} ส่งชายชุดดำยึดโฉนด ${seizedTile?.shortName}! (-180 บูโร)`, ln.bankName);
+                pushLog('🕶️', `ชายชุดดำจาก ${ln.bankName} บุกยึดโฉนด "${seizedTile?.name}" ของ ${player.name} ล้างหนี้! (-180 บูโร!)`, true);
+              } else {
+                const fine = 10000;
+                cashDeductionFromLoans += fine;
+                projectedCash -= fine;
+                sentToJailByCollector = true;
+                recordTransaction(playerId, -fine, '🕶️', `${ln.bankName} ส่งชายชุดดำจับเข้าคุก + ปรับ 10K! (-180 บูโร)`, ln.bankName);
+                pushLog('🕶️', `ชายชุดดำจาก ${ln.bankName} จับ ${player.name} ยัดคุก + ปรับ 10K ข้อหาหนีหนี้! (-180 บูโร!)`, true);
+              }
+            }
+          }
+        }
       }
     }
 
+    const totalRemainingLoan = survivingLoans.reduce((sum, x) => sum + x.principal, 0);
+    const minRoundsLeft = survivingLoans.length > 0 ? Math.min(...survivingLoans.map((x) => x.roundsLeft)) : 0;
+
     set((st) => ({
+      ...(propsChanged ? { properties: updatedProps } : {}),
       players: st.players.map((p) =>
         p.id === playerId
           ? {
               ...p,
               lapsCompleted: (p.lapsCompleted ?? 0) + 1,
-              cash: p.cash + totalGain - loanInterest - loanForeclosed,
-              loan: newLoan,
-              loanRoundsLeft: newLoanRounds,
+              cash: p.cash + totalGain - loanInterest - cashDeductionFromLoans,
+              deposits,
+              loan: totalRemainingLoan,
+              loanRoundsLeft: minRoundsLeft,
+              bankLoans: survivingLoans,
+              creditScore,
+              dividendFrozenRounds: nextDivFrozen,
+              ...(sentToJailByCollector ? { position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : {}),
             }
           : p
       ),
@@ -565,12 +677,6 @@ export const useGameStore = create<GameState>((set, get) => {
     }
     if (loanInterest > 0) {
       recordTransaction(playerId, -loanInterest, '🏦', 'หักดอกเบี้ยเงินกู้ธนาคาร', 'ธนาคาร');
-    }
-    if (loanForeclosed > 0) {
-      recordTransaction(playerId, -loanForeclosed, '🚨', 'ครบกำหนดชำระหนี้ธนาคาร 5 รอบ! ถูกหักเงินต้นทันที', 'ธนาคาร');
-      emitCashTransfer(playerId, 'bank', loanForeclosed, 'ครบกำหนดยึดหนี้!');
-      sound.playAlert();
-      pushLog('🚨', `${player.name} ครบกำหนดกู้ 5 รอบ! ธนาคารหักคืนเงินต้น ${formatBaht(loanForeclosed)} ทันที!`, true);
     }
 
     sound.playCash();
@@ -599,7 +705,7 @@ export const useGameStore = create<GameState>((set, get) => {
       const player = st.players.find((p) => p.id === playerId);
       if (!player) return;
 
-      const nextPos = (player.position + direction + 40) % 40;
+      const nextPos = (player.position + direction + BOARD_SIZE) % BOARD_SIZE;
       const passedStart = direction > 0 && nextPos === 0;
 
       set((cur) => ({
@@ -622,7 +728,7 @@ export const useGameStore = create<GameState>((set, get) => {
     const player = s.players.find((p) => p.id === playerId);
     if (!player) return;
 
-    const tile = BOARD_TILES[player.position];
+    const tile = getBoardTiles(s.rules.mapId)[player.position];
 
     // Check Festival land bonus (e.g. Yaowarat)
     if (s.activeFestival?.landBonusCash && s.activeFestival.targetTileIds?.includes(tile.id)) {
@@ -638,28 +744,11 @@ export const useGameStore = create<GameState>((set, get) => {
 
     const maybeTriggerCornerKang = (pid: string): boolean => {
       const cur = get();
-      if (cur.kangGame || cur.hiloGame || cur.endgameVote) return false;
+      if (!cur.rules.enableKangMinigame || cur.kangGame || cur.endgameVote) return false;
       const alive = cur.players.filter((p) => !p.bankrupt);
       if (alive.length < 2) return false;
-      // Cooldown: at most once every 2 rounds so corners stay fun without stalling the board
       if (cur.roundNumber - cur.lastKangRound < 2 && cur.lastKangRound > 0) return false;
-
-      const allowKang = cur.rules.enableKangMinigame;
-      const allowHiLo = cur.rules.enableHiLoMinigame;
-      if (!allowKang && !allowHiLo) return false;
-
-      let pick: 'kang' | 'hilo';
-      if (allowKang && allowHiLo) {
-        pick = cur.lastMinigameType === 'kang' ? 'hilo' : 'kang';
-      } else {
-        pick = allowKang ? 'kang' : 'hilo';
-      }
-
-      if (pick === 'hilo') {
-        cur.startHiLoMinigame();
-      } else {
-        cur.startKangMinigame(pid);
-      }
+      cur.startKangMinigame(pid);
       return true;
     };
 
@@ -698,7 +787,7 @@ export const useGameStore = create<GameState>((set, get) => {
       sound.playAlert();
       set((cur) => ({
         players: cur.players.map((p) =>
-          p.id === playerId ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
+          p.id === playerId ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p
         ),
         canRollAgain: false,
         doublesCount: 0,
@@ -712,8 +801,8 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     if (tile.type === 'tax') {
-      if (s.activePolicy?.partyId === 'tycoon') {
-        pushLog('💎', `${player.name} ได้รับการยกเว้นภาษีฟรีจากนโยบายกลุ่มเจ้าสัว!`, true);
+      if (s.activePolicy?.effectType === 'tax_free' || s.activePolicy?.effectType === 'build_discount') {
+        pushLog('💎', `${player.name} ได้รับการยกเว้นภาษีฟรีจากนโยบายรัฐบาล!`, true);
         set({ phase: 'action' });
         broadcastSync();
         scheduleAutoNextTurn(900);
@@ -985,7 +1074,6 @@ export const useGameStore = create<GameState>((set, get) => {
     socket.off('reaction_received');
     socket.off('cash_transfer_received');
     socket.off('election_ballot_received');
-    socket.off('hilo_bet_received');
     socket.off('endgame_vote_received');
     socket.off('room_error');
     socket.off('connect_error');
@@ -1124,19 +1212,6 @@ export const useGameStore = create<GameState>((set, get) => {
       }
     });
 
-    socket.on('hilo_bet_received', (bet: HiLoBet) => {
-      const st = get();
-      if (!st.hiloGame || st.hiloGame.status !== 'betting') return;
-      const nextBets = { ...st.hiloGame.bets, [bet.playerId]: bet };
-      set({ hiloGame: { ...st.hiloGame, bets: nextBets } });
-      if (st.isHost) {
-        const activeHumans = st.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
-        if (activeHumans.every((p) => Boolean(nextBets[p.id]))) {
-          get().rollHiLoRound();
-        }
-      }
-    });
-
     socket.on('endgame_vote_received', ({ playerId, choice }: { playerId: string; choice: 'end' | 'continue' }) => {
       const st = get();
       if (!st.endgameVote) return;
@@ -1176,11 +1251,9 @@ export const useGameStore = create<GameState>((set, get) => {
     election: null,
     activePolicy: null,
     kangGame: null,
-    hiloGame: null,
     endgameVote: null,
     nextEndgameVoteTurn: 150,
     lastKangRound: 0,
-    lastMinigameType: 'hilo',
     chanceQueue: createShuffledCardIds(CHANCE_CARDS),
     treasureQueue: createShuffledCardIds(TREASURE_CARDS),
 
@@ -1232,6 +1305,9 @@ export const useGameStore = create<GameState>((set, get) => {
         cash: rules.startingCash,
         loan: 0,
         loanRoundsLeft: 0,
+        bankLoans: [],
+        creditScore: 700,
+        dividendFrozenRounds: 0,
         inJail: false,
         jailTurns: 0,
         getOutOfJailCards: 0,
@@ -1262,7 +1338,7 @@ export const useGameStore = create<GameState>((set, get) => {
         currentPlayerIndex: 0,
         roundNumber: 1,
         turnCount: 0,
-        properties: createInitialProperties(),
+        properties: createInitialProperties(rules.mapId),
         freeParkingPot: 10000,
         activeFestival: null,
         banksState: createInitialBanksState(),
@@ -1271,11 +1347,9 @@ export const useGameStore = create<GameState>((set, get) => {
         election: null,
         activePolicy: null,
         kangGame: null,
-        hiloGame: null,
         endgameVote: null,
         nextEndgameVoteTurn: 150,
         lastKangRound: 0,
-        lastMinigameType: 'hilo',
         chanceQueue: createShuffledCardIds(CHANCE_CARDS),
         treasureQueue: createShuffledCardIds(TREASURE_CARDS),
         phase: 'idle',
@@ -1372,15 +1446,13 @@ export const useGameStore = create<GameState>((set, get) => {
         currentPlayerIndex: 0,
         roundNumber: 1,
         turnCount: 0,
-        properties: createInitialProperties(),
+        properties: createInitialProperties(s.rules.mapId),
         freeParkingPot: 10000,
         banksState: createInitialBanksState(),
         stocksState: createInitialStocksState(),
-        hiloGame: null,
         endgameVote: null,
         nextEndgameVoteTurn: 150,
         lastKangRound: 0,
-        lastMinigameType: 'hilo',
         chanceQueue: createShuffledCardIds(CHANCE_CARDS),
         treasureQueue: createShuffledCardIds(TREASURE_CARDS),
         phase: 'idle',
@@ -1584,7 +1656,7 @@ export const useGameStore = create<GameState>((set, get) => {
         sound.playAlert();
         set((cur) => ({
           players: cur.players.map((p) =>
-            p.id === player.id ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
+            p.id === player.id ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p
           ),
           doublesCount: 0,
           canRollAgain: false,
@@ -1609,7 +1681,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       if (!player || !tile || !tile.price) return;
       const actualPrice = player.careerId === 'realtor' ? Math.round(tile.price * 0.85) : tile.price;
       if (player.cash < actualPrice) {
@@ -1641,7 +1713,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       if (s.pendingPurchase) {
-        const tile = BOARD_TILES[s.pendingPurchase.tileId];
+        const tile = getBoardTiles(s.rules.mapId)[s.pendingPurchase.tileId];
         const player = s.players[s.currentPlayerIndex];
         pushLog('⏭️', `${player?.name} ผ่านการซื้อ ${tile?.name}`);
       }
@@ -1736,7 +1808,7 @@ export const useGameStore = create<GameState>((set, get) => {
         sound.playAlert();
         set((cur) => ({
           players: cur.players.map((p) =>
-            p.id === player.id ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
+            p.id === player.id ? { ...p, position: JAIL_TILE_ID, inJail: true, jailTurns: 0 } : p
           ),
           canRollAgain: false,
         }));
@@ -1772,7 +1844,8 @@ export const useGameStore = create<GameState>((set, get) => {
         movePlayerStepByStep(player.id, eff.steps, false);
         return;
       } else if (eff.type === 'move_to') {
-        const steps = (eff.tileId - player.position + 40) % 40;
+        const targetId = Math.min(BOARD_SIZE - 1, eff.tileId);
+        const steps = (targetId - player.position + BOARD_SIZE) % BOARD_SIZE;
         set({ phase: 'moving' });
         movePlayerStepByStep(player.id, steps, eff.collectStart ?? true);
         return;
@@ -1794,7 +1867,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       clearAutoTurnTimer();
       const s = get();
-      if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.hiloGame || s.endgameVote) return;
+      if (s.phase !== 'action' || s.pendingPurchase || s.pendingBuild || s.activeCard || s.cardDraw || s.kangGame || s.endgameVote) return;
 
       const currentPlayer = s.players[s.currentPlayerIndex];
       if (!currentPlayer) return;
@@ -1858,10 +1931,11 @@ export const useGameStore = create<GameState>((set, get) => {
           nextElection = {
             status: 'voting',
             startedAt: Date.now(),
+            candidatePartyIds: pickElectionCandidates(6),
             ballots: {},
           };
           sound.playFanfare();
-          pushLog('🗳️', 'เปิดคูหาเลือกตั้งแล้ว! ทุกคนมี 10 โหวต (ระวังรับเงินฝั่งแพ้อาจโดนจับเข้าคุก!)', true);
+          pushLog('🗳️', 'เปิดคูหาเลือกตั้งแล้ว! คัด 6 พรรคจาก 20 พรรค ทุกคนมี 10 โหวต!', true);
         }
         // 1. Update Live Stock Market Prices every round!
         const updatedStocks: Record<string, StockRuntimeState> = {};
@@ -1976,7 +2050,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.mortgaged) return;
       if (tile.type !== 'property' || !tile.colorGroup || prop.houses >= 5) return;
@@ -2033,7 +2107,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.houses <= 0) return;
 
@@ -2055,7 +2129,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || prop.mortgaged || prop.houses > 0) return;
 
@@ -2078,7 +2152,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const prop = s.properties[tileId];
       if (!player || !tile || !prop || prop.ownerId !== player.id || !prop.mortgaged) return;
 
@@ -2102,31 +2176,76 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     takeBankLoan: (amount) => {
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      if (!player) return;
+      const score = player.creditScore ?? 700;
+      const eligible = BANKS.find(
+        (b) => !s.banksState[b.id]?.collapsed && score >= getBankLoanRule(b.tier).minCreditScore
+      ) || BANKS.find((b) => !s.banksState[b.id]?.collapsed && b.tier === 'extreme');
+      if (eligible) {
+        get().takeBankLoanFromBank(eligible.id, amount);
+      }
+    },
+
+    takeBankLoanFromBank: (bankId, amount) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       if (!s.rules.enableBankLoan) return;
       const player = s.players[s.currentPlayerIndex];
-      if (!player || amount <= 0) return;
-
-      const maxLoan = s.getMaxLoanAmount(player.id);
-      const available = Math.max(0, maxLoan - player.loan);
-      if (amount > available) {
-        pushLog('⚠️', `วงเงินกู้คงเหลือของคุณคือ ${formatBaht(available)}`, true);
+      const bank = BANKS.find((b) => b.id === bankId);
+      if (!player || !bank || amount <= 0) return;
+      if (s.banksState[bankId]?.collapsed) {
+        pushLog('💥', `${bank.name} ล้มละลายอยู่ ไม่สามารถกู้ได้!`, true);
         return;
       }
 
+      const rule = getBankLoanRule(bank.tier);
+      const score = player.creditScore ?? 700;
+      if (score < rule.minCreditScore) {
+        pushLog('🚫', `เครดิตบูโร (${score}) ไม่ผ่านเกณฑ์ของ ${bank.name} (ต้องการ ≥ ${rule.minCreditScore})`, true);
+        return;
+      }
+
+      const creditBonusMult = score >= 800 ? 1.2 : 1.0;
+      const maxLoan = Math.round(s.getMaxLoanAmount(player.id) * rule.maxMultiplier * creditBonusMult);
+      const available = Math.max(0, maxLoan - player.loan);
+      if (amount > available) {
+        pushLog('⚠️', `วงเงินกู้คงเหลือที่ ${bank.name} คือ ${formatBaht(available)}`, true);
+        return;
+      }
+
+      const finalRate = Math.max(0.03, rule.interestRate - (score >= 800 ? 0.02 : 0));
+      const newRecord: BankLoanRecord = {
+        id: `ln-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        bankId: bank.id,
+        bankName: bank.name,
+        bankTier: bank.tier,
+        principal: amount,
+        interestRate: finalRate,
+        roundsLeft: rule.termRounds,
+      };
+
       set((cur) => ({
-        players: cur.players.map((p) =>
-          p.id === player.id
-            ? { ...p, cash: p.cash + amount, loan: p.loan + amount, loanRoundsLeft: Math.max(p.loanRoundsLeft, 5) }
-            : p
-        ),
+        players: cur.players.map((p) => {
+          if (p.id !== player.id) return p;
+          const nextLoans = [...(p.bankLoans || []), newRecord];
+          const nextTotal = p.loan + amount;
+          const minRounds = Math.min(...nextLoans.map((x) => x.roundsLeft));
+          return {
+            ...p,
+            cash: p.cash + amount,
+            loan: nextTotal,
+            loanRoundsLeft: minRounds,
+            bankLoans: nextLoans,
+          };
+        }),
       }));
-      recordTransaction(player.id, amount, '🏦', 'กู้เงินธนาคาร', 'ธนาคาร');
-      emitCashTransfer('bank', player.id, amount, 'กู้ธนาคาร');
+      recordTransaction(player.id, amount, bank.emoji, `กู้เงินจาก ${bank.name} (${rule.termRounds} รอบ)`, bank.name);
+      emitCashTransfer('bank', player.id, amount, `กู้ ${bank.name}`);
       sound.playCash();
-      spawnCashPopup(player.name, amount, 'กู้ธนาคาร');
-      pushLog('🏦', `${player.name} กู้เงินธนาคาร ${formatBaht(amount)} (ดอกเบี้ย 10%/รอบ)`, true);
+      spawnCashPopup(player.name, amount, `กู้ ${bank.name}`);
+      pushLog(bank.emoji, `${player.name} กู้ ${formatBaht(amount)} จาก ${bank.name} (ดอก ${Math.round(finalRate * 100)}%/รอบ • ${rule.collectionLabel})`, true);
       broadcastSync();
       if (get().phase === 'action' && (get().players[get().currentPlayerIndex]?.cash ?? -1) >= 0) {
         scheduleAutoNextTurn(950);
@@ -2134,14 +2253,16 @@ export const useGameStore = create<GameState>((set, get) => {
     },
 
     repayBankLoan: (amount) => {
-      if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
       if (!player || player.loan <= 0) return;
-
+      const firstLoan = player.bankLoans?.[0];
+      if (firstLoan) {
+        get().repayBankLoanById(firstLoan.id, amount);
+        return;
+      }
       const pay = Math.min(amount, player.loan, player.cash);
       if (pay <= 0) return;
-
       set((cur) => ({
         players: cur.players.map((p) =>
           p.id === player.id
@@ -2150,6 +2271,7 @@ export const useGameStore = create<GameState>((set, get) => {
                 cash: p.cash - pay,
                 loan: p.loan - pay,
                 loanRoundsLeft: p.loan - pay === 0 ? 0 : p.loanRoundsLeft,
+                creditScore: clampCredit((p.creditScore ?? 700) + (p.loan - pay === 0 ? 40 : 10)),
               }
             : p
         ),
@@ -2157,7 +2279,74 @@ export const useGameStore = create<GameState>((set, get) => {
       recordTransaction(player.id, -pay, '✅', 'ชำระคืนหนี้ธนาคาร', 'ธนาคาร');
       emitCashTransfer(player.id, 'bank', pay, 'คืนหนี้ธนาคาร');
       sound.playCash();
-      pushLog('✅', `${player.name} ชำระคืนหนี้ธนาคาร ${formatBaht(pay)}`, true);
+      broadcastSync();
+    },
+
+    repayBankLoanById: (loanId, amount) => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      if (!player) return;
+      const loans = player.bankLoans || [];
+      const target = loans.find((x) => x.id === loanId);
+      if (!target) return;
+
+      const pay = Math.min(amount, target.principal, player.cash);
+      if (pay <= 0) return;
+      const fullyPaid = pay >= target.principal;
+
+      const nextLoans = fullyPaid
+        ? loans.filter((x) => x.id !== loanId)
+        : loans.map((x) => (x.id === loanId ? { ...x, principal: x.principal - pay } : x));
+      const nextTotal = nextLoans.reduce((sum, x) => sum + x.principal, 0);
+      const minRounds = nextLoans.length > 0 ? Math.min(...nextLoans.map((x) => x.roundsLeft)) : 0;
+      const creditGain = fullyPaid ? 40 : 10;
+
+      set((cur) => ({
+        players: cur.players.map((p) =>
+          p.id === player.id
+            ? {
+                ...p,
+                cash: p.cash - pay,
+                loan: nextTotal,
+                loanRoundsLeft: minRounds,
+                bankLoans: nextLoans,
+                creditScore: clampCredit((p.creditScore ?? 700) + creditGain),
+              }
+            : p
+        ),
+      }));
+      recordTransaction(player.id, -pay, '✅', `ชำระหนี้ ${target.bankName}${fullyPaid ? ' (ปิดบัญชี! +40 บูโร)' : ''}`, target.bankName);
+      emitCashTransfer(player.id, 'bank', pay, 'คืนหนี้ธนาคาร');
+      sound.playCash();
+      pushLog('✅', `${player.name} ชำระหนี้ ${target.bankName} ${formatBaht(pay)} (+${creditGain} เครดิตบูโร!)`, true);
+      broadcastSync();
+    },
+
+    rehabCreditBureau: () => {
+      if (!isLocalOrMyTurn()) return;
+      const s = get();
+      const player = s.players[s.currentPlayerIndex];
+      if (!player || player.loan > 0) {
+        pushLog('⚠️', 'ต้องปิดหนี้ทุกธนาคารให้หมดก่อนจึงจะล้างประวัติเครดิตบูโรได้!', true);
+        return;
+      }
+      const curScore = player.creditScore ?? 700;
+      if (curScore >= 650) return;
+      const fee = 15000;
+      if (player.cash < fee) {
+        pushLog('⚠️', 'ต้องมีเงินสด 15K เพื่อจ่ายค่าธรรมเนียมฟื้นฟูเครดิตบูโร!', true);
+        return;
+      }
+      set((cur) => ({
+        players: cur.players.map((p) =>
+          p.id === player.id ? { ...p, cash: p.cash - fee, creditScore: 650 } : p
+        ),
+      }));
+      recordTransaction(player.id, -fee, '📊', 'ล้างประวัติเครดิตบูโร (ปลดแบล็กลิสต์ → 650 แต้ม)', 'เครดิตบูโร');
+      emitCashTransfer(player.id, 'bank', fee, 'ล้างประวัติบูโร');
+      sound.playFanfare();
+      pushLog('📊', `${player.name} ล้างประวัติเครดิตบูโรสำเร็จ! กลับมาเกรด A (650 แต้ม)!`, true);
       broadcastSync();
     },
 
@@ -2225,8 +2414,11 @@ export const useGameStore = create<GameState>((set, get) => {
       const rawPrice = s.stocksState[stockId]?.price ?? st?.initialPrice ?? 0;
       const hasStockDiscount =
         player?.careerId === 'trader' ||
-        (player?.careerId === 'esports' && (st?.category === 'crypto' || st?.id === 'tech' || st?.id === 'nvda' || st?.id === 'delta' || st?.id === 'advanc'));
-      const price = hasStockDiscount ? Math.round(rawPrice * 0.9) : rawPrice;
+        (player?.careerId === 'esports' && (st?.category === 'crypto' || st?.id === 'techai' || st?.id === 's_chip' || st?.id === 's_game'));
+      let price = hasStockDiscount ? Math.round(rawPrice * 0.9) : rawPrice;
+      if (s.activePolicy?.effectType === 'stock_discount') {
+        price = Math.round(price * 0.85);
+      }
       const cost = price * shares;
       if (!player || !st || shares <= 0 || player.cash < cost) return;
 
@@ -2352,12 +2544,15 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!s.election || s.election.status !== 'voting') return;
       if (s.playMode === 'online' && !s.isHost) return;
 
-      // Fill random ballots for AI or players who timed out
+      const candidates = (s.election.candidatePartyIds || ELECTION_PARTIES.slice(0, 6).map((p) => p.id))
+        .map((id) => getElectionParty(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
       const finalBallots: Record<string, ElectionBallot> = { ...s.election.ballots };
       for (const p of s.players) {
         if (p.bankrupt) continue;
         if (!finalBallots[p.id]) {
-          const randParty = ELECTION_PARTIES[Math.floor(Math.random() * ELECTION_PARTIES.length)];
+          const randParty = candidates[Math.floor(Math.random() * candidates.length)];
           const takeBribe = Math.random() < 0.65 ? randParty.id : null;
           finalBallots[p.id] = {
             playerId: p.id,
@@ -2367,22 +2562,21 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
-      // Tally all player votes + 20 random NPC citizen votes for suspense!
-      const totals: Record<string, number> = { mookata: 0, travel: 0, fintech: 0, tycoon: 0 };
+      const totals: Record<string, number> = {};
+      for (const c of candidates) totals[c.id] = 0;
       for (const b of Object.values(finalBallots)) {
         for (const [pid, cnt] of Object.entries(b.votes)) {
           if (pid in totals) totals[pid] += cnt;
         }
       }
       for (let i = 0; i < 20; i++) {
-        const rp = ELECTION_PARTIES[Math.floor(Math.random() * ELECTION_PARTIES.length)];
+        const rp = candidates[Math.floor(Math.random() * candidates.length)];
         totals[rp.id] += 1;
       }
 
-      // Determine winner
-      let winnerId = ELECTION_PARTIES[0].id;
+      let winnerId = candidates[0].id;
       let bestScore = -1;
-      for (const p of ELECTION_PARTIES) {
+      for (const p of candidates) {
         if (totals[p.id] > bestScore) {
           bestScore = totals[p.id];
           winnerId = p.id;
@@ -2425,9 +2619,16 @@ export const useGameStore = create<GameState>((set, get) => {
                 playerName: p.name,
                 bribePartyId: b.bribePartyId,
                 status: 'jailed_loser',
-                message: `🚨 โดนรวบเข้าคุก! รับเงินจาก ${bribeParty.shortName} (ฝั่งแพ้) โดนยึด + ปรับ 5,000฿!`,
+                message: `🚨 โดนรวบเข้าคุก! รับเงินจาก ${bribeParty.shortName} (ฝั่งแพ้) ปรับ 5K & -50 เครดิตบูโร!`,
               });
-              return { ...p, cash: p.cash - fine, position: 10, inJail: true, jailTurns: 0 };
+              return {
+                ...p,
+                cash: p.cash - fine,
+                position: JAIL_TILE_ID,
+                inJail: true,
+                jailTurns: 0,
+                creditScore: clampCredit((p.creditScore ?? 700) - 50),
+              };
             } else {
               recordTransaction(p.id, bribeParty.bribeAmount, '😎', `รับเงินจาก ${bribeParty.shortName} (ฝั่งแพ้ แต่รอดหวุดหวิด!)`, 'เลือกตั้ง');
               emitCashTransfer('bank', p.id, bribeParty.bribeAmount, 'เงินเลือกตั้ง');
@@ -2467,22 +2668,31 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       });
 
+      const finalPlayers =
+        winnerParty.effectType === 'credit_boost'
+          ? updatedPlayers.map((p) => (p.bankrupt ? p : { ...p, creditScore: clampCredit((p.creditScore ?? 700) + 60) }))
+          : updatedPlayers;
+
+      const potBoost = winnerParty.effectType === 'pot_bonus' ? 25000 : 0;
+
       const newPolicy: ActivePolicy = {
         partyId: winnerParty.id,
         name: `${winnerParty.shortName}: ${winnerParty.policyTitle}`,
         emoji: winnerParty.emoji,
         description: winnerParty.policyDescription,
+        effectType: winnerParty.effectType,
         turnsRemaining: 2,
       };
 
       sound.playFanfare();
       set({
-        players: updatedPlayers,
-        freeParkingPot: s.freeParkingPot + addedPot,
+        players: finalPlayers,
+        freeParkingPot: s.freeParkingPot + addedPot + potBoost,
         activePolicy: newPolicy,
         election: {
           status: 'result',
           startedAt: s.election.startedAt,
+          candidatePartyIds: s.election.candidatePartyIds,
           ballots: finalBallots,
           winnerPartyId: winnerId,
           totals,
@@ -2520,7 +2730,6 @@ export const useGameStore = create<GameState>((set, get) => {
       sound.playFanfare();
       set({
         lastKangRound: s.roundNumber,
-        lastMinigameType: 'kang',
         kangGame: {
           status: 'playing',
           playerIds,
@@ -2710,178 +2919,6 @@ export const useGameStore = create<GameState>((set, get) => {
       scheduleAutoNextTurn(750);
     },
 
-    startHiLoMinigame: () => {
-      const s = get();
-      const alive = s.players.filter((p) => !p.bankrupt);
-      if (alive.length < 2) return;
-      const cumulativeNet: Record<string, number> = {};
-      for (const p of alive) cumulativeNet[p.id] = 0;
-
-      sound.playFanfare();
-      set({
-        lastKangRound: s.roundNumber,
-        lastMinigameType: 'hilo',
-        hiloGame: {
-          round: 1,
-          maxRounds: 3,
-          status: 'betting',
-          bets: {},
-          dice: [1, 2, 3],
-          cumulativeNet,
-          roundLog: ['🎲 เปิดวงไฮโลไทย 3 ตา! บังคับแทงขั้นต่ำตาละ 10K ขึ้นไป!'],
-        },
-      });
-      pushLog('🎲', 'ตกมุมกระดาน! บังคับเล่นไฮโลไทย 3 ตา (เดิมพันขั้นต่ำ 10K)!', true);
-      broadcastSync();
-    },
-
-    submitHiLoBet: (betType, amount, overridePlayerId) => {
-      const s = get();
-      const hg = s.hiloGame;
-      if (!hg || hg.status !== 'betting') return;
-
-      const bettor = overridePlayerId
-        ? s.players.find((p) => p.id === overridePlayerId)
-        : s.playMode === 'online'
-          ? s.players.find((p) => p.id === s.myPlayerId)
-          : s.players.find((p) => !p.bankrupt && !p.isAI && !hg.bets[p.id]);
-      if (!bettor || bettor.bankrupt) return;
-
-      const clampedAmount = Math.max(10000, Math.round(amount / 1000) * 1000);
-      const bet: HiLoBet = { playerId: bettor.id, betType, amount: clampedAmount };
-      const nextBets = { ...hg.bets, [bettor.id]: bet };
-
-      set({ hiloGame: { ...hg, bets: nextBets } });
-      sound.playHop();
-
-      if (s.playMode === 'online' && s.roomCode) {
-        const socket = getSocket();
-        if (socket.connected) {
-          socket.emit('submit_hilo_bet', { roomCode: s.roomCode, bet });
-        }
-        if (s.isHost) {
-          const activeHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && p.connected !== false);
-          if (activeHumans.every((p) => Boolean(nextBets[p.id]))) {
-            get().rollHiLoRound();
-          }
-        }
-        return;
-      }
-
-      const remainingHumans = s.players.filter((p) => !p.bankrupt && !p.isAI && !nextBets[p.id]);
-      if (remainingHumans.length === 0) {
-        get().rollHiLoRound();
-      }
-    },
-
-    rollHiLoRound: () => {
-      const s = get();
-      const hg = s.hiloGame;
-      if (!hg || hg.status !== 'betting') return;
-      if (s.playMode === 'online' && !s.isHost) return;
-
-      // Auto-bet 10K for AI or timed-out players
-      const finalBets: Record<string, HiLoBet> = { ...hg.bets };
-      const randomChoices: HiLoBetType[] = ['high', 'low', 'high', 'low', '1', '2', '3', '4', '5', '6', 'eleven'];
-      for (const p of s.players) {
-        if (p.bankrupt) continue;
-        if (!finalBets[p.id]) {
-          const pick = randomChoices[Math.floor(Math.random() * randomChoices.length)];
-          finalBets[p.id] = { playerId: p.id, betType: pick, amount: 10000 };
-        }
-      }
-
-      const d1 = Math.floor(Math.random() * 6) + 1;
-      const d2 = Math.floor(Math.random() * 6) + 1;
-      const d3 = Math.floor(Math.random() * 6) + 1;
-      const sum = d1 + d2 + d3;
-      const isTriple = d1 === d2 && d2 === d3;
-      const isEleven = sum === 11;
-      const isHigh = sum >= 12 && !isTriple;
-      const isLow = sum <= 10 && !isTriple;
-
-      const nextCum = { ...hg.cumulativeNet };
-      const logs: string[] = [
-        `🎲 ตาที่ ${hg.round}/${hg.maxRounds}: ออก [${d1}-${d2}-${d3}] รวม ${sum} (${
-          isTriple ? '🔥 ตอง!' : isEleven ? '⚡ 11 ไฮโล!' : isHigh ? '🔺 สูง' : '🔻 ต่ำ'
-        })`,
-      ];
-
-      const deltas: Record<string, number> = {};
-      for (const p of s.players) {
-        if (p.bankrupt) continue;
-        const bet = finalBets[p.id];
-        if (!bet) continue;
-        let multiplier = -1; // lose stake
-        if (bet.betType === 'triple') {
-          multiplier = isTriple ? 10 : -1;
-        } else if (bet.betType === 'eleven') {
-          multiplier = isEleven ? 5 : -1;
-        } else if (bet.betType === 'high') {
-          multiplier = isHigh ? 1 : -1;
-        } else if (bet.betType === 'low') {
-          multiplier = isLow ? 1 : -1;
-        } else {
-          const targetNum = Number(bet.betType);
-          const matches = [d1, d2, d3].filter((x) => x === targetNum).length;
-          multiplier = matches > 0 ? matches : -1;
-        }
-
-        const delta = bet.amount * multiplier;
-        deltas[p.id] = delta;
-        nextCum[p.id] = (nextCum[p.id] || 0) + delta;
-
-        if (delta > 0) {
-          recordTransaction(p.id, delta, '🎲', `ชนะไฮโล ตาที่ ${hg.round} (${bet.betType})`, 'วงไฮโล');
-          emitCashTransfer('bank', p.id, delta, 'ชนะไฮโล!');
-          logs.push(`🤑 ${p.name} แทง ${bet.betType} (${formatBaht(bet.amount)}) ชนะ +${formatBaht(delta)}!`);
-        } else {
-          recordTransaction(p.id, delta, '🎲', `เสียไฮโล ตาที่ ${hg.round} (${bet.betType})`, 'วงไฮโล');
-          emitCashTransfer(p.id, 'bank', Math.abs(delta), 'เสียไฮโล');
-          logs.push(`💸 ${p.name} แทง ${bet.betType} (${formatBaht(bet.amount)}) เสีย ${formatBaht(delta)}`);
-        }
-      }
-
-      sound.playFanfare();
-      set((cur) => ({
-        players: cur.players.map((p) => (deltas[p.id] ? { ...p, cash: p.cash + deltas[p.id] } : p)),
-        hiloGame: {
-          ...hg,
-          bets: finalBets,
-          dice: [d1, d2, d3],
-          cumulativeNet: nextCum,
-          roundLog: logs,
-          status: hg.round >= hg.maxRounds ? 'summary' : 'round_result',
-        },
-      }));
-      broadcastSync();
-    },
-
-    nextHiLoRound: () => {
-      const s = get();
-      const hg = s.hiloGame;
-      if (!hg || hg.status !== 'round_result') return;
-      if (s.playMode === 'online' && !s.isHost) return;
-      set({
-        hiloGame: {
-          ...hg,
-          round: hg.round + 1,
-          status: 'betting',
-          bets: {},
-          roundLog: [`🎲 เริ่มตาที่ ${hg.round + 1}/${hg.maxRounds}! ลงเดิมพันขั้นต่ำ 10K เลย!`],
-        },
-      });
-      broadcastSync();
-    },
-
-    closeHiLoMinigame: () => {
-      const s = get();
-      if (!s.hiloGame || s.hiloGame.status !== 'summary') return;
-      set({ hiloGame: null });
-      broadcastSync();
-      scheduleAutoNextTurn(750);
-    },
-
     submitEndgameVote: (choice, overridePlayerId) => {
       const s = get();
       if (!s.endgameVote) return;
@@ -2966,7 +3003,12 @@ export const useGameStore = create<GameState>((set, get) => {
       if (!isLocalOrMyTurn()) return;
       const s = get();
       const player = s.players[s.currentPlayerIndex];
-      const bailCost = player?.careerId === 'doctor' || player?.careerId === 'detective' ? 0 : 5000;
+      const bailCost =
+        player?.careerId === 'doctor' ||
+        player?.careerId === 'detective' ||
+        s.activePolicy?.effectType === 'bail_free'
+          ? 0
+          : 5000;
       if (!player || !player.inJail || player.cash < bailCost) return;
 
       set((cur) => ({
@@ -3080,7 +3122,7 @@ export const useGameStore = create<GameState>((set, get) => {
       set((cur) => ({
         players: cur.players.map((p) =>
           p.id === player.id
-            ? { ...p, bankrupt: true, cash: 0, loan: 0, deposits: {}, stocks: {}, businesses: [] }
+            ? { ...p, bankrupt: true, cash: 0, loan: 0, bankLoans: [], deposits: {}, stocks: {}, businesses: [] }
             : p
         ),
         properties: updatedProps,
@@ -3193,7 +3235,7 @@ export const useGameStore = create<GameState>((set, get) => {
       }
       for (const [idStr, prop] of Object.entries(s.properties)) {
         if (prop.ownerId === playerId) {
-          const tile = BOARD_TILES[Number(idStr)];
+          const tile = getBoardTiles(s.rules.mapId)[Number(idStr)];
           if (tile) {
             total += prop.mortgaged ? (tile.mortgageValue ?? 0) : (tile.price ?? 0);
             total += prop.houses * (tile.houseCost ?? 0);
@@ -3210,13 +3252,13 @@ export const useGameStore = create<GameState>((set, get) => {
 
     ownsFullGroup: (playerId, group) => {
       const s = get();
-      const ids = getGroupTileIds(group);
+      const ids = getGroupTileIds(group, s.rules.mapId);
       return ids.length > 0 && ids.every((id) => s.properties[id]?.ownerId === playerId);
     },
 
     getBuildCost: (tileId, playerId) => {
       const s = get();
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const player = s.players.find((p) => p.id === playerId);
       if (!tile || !tile.houseCost) return 5000;
       let cost = tile.houseCost;
@@ -3230,7 +3272,7 @@ export const useGameStore = create<GameState>((set, get) => {
       if (s.activeFestival?.buildDiscount) {
         cost = Math.round(cost * (1 - s.activeFestival.buildDiscount));
       }
-      if (s.activePolicy?.partyId === 'tycoon') {
+      if (s.activePolicy?.effectType === 'build_discount') {
         cost = Math.round(cost * 0.7);
       }
       if (player?.careerId === 'engineer') cost = Math.round(cost * 0.7);
@@ -3240,7 +3282,7 @@ export const useGameStore = create<GameState>((set, get) => {
 
     calculateRent: (tileId, diceSum, payerId) => {
       const s = get();
-      const tile = BOARD_TILES[tileId];
+      const tile = getBoardTiles(s.rules.mapId)[tileId];
       const prop = s.properties[tileId];
       if (!tile || !prop || !prop.ownerId || prop.mortgaged) return 0;
 
@@ -3250,15 +3292,15 @@ export const useGameStore = create<GameState>((set, get) => {
 
       let rent = 0;
       if (tile.type === 'station') {
-        if (payer?.careerId === 'pilot' || payer?.careerId === 'astronaut') return 0; // Pilot/Astronaut flies free!
-        const ownedStations = [5, 15, 25, 35].filter((id) => s.properties[id]?.ownerId === owner.id).length;
+        if (payer?.careerId === 'pilot' || payer?.careerId === 'astronaut') return 0;
+        const ownedStations = STATION_TILE_IDS.filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = [0, 2500, 5000, 10000, 20000][ownedStations] ?? 2500;
         if (s.rules.enableTreasures && payer?.unlockedTreasures.includes('yellow')) {
           rent = Math.round(rent * 0.5);
         }
       } else if (tile.type === 'utility') {
-        if (payer?.careerId === 'programmer' || payer?.careerId === 'astronaut') return 0; // Programmer/Astronaut free!
-        const ownedUtils = [12, 28].filter((id) => s.properties[id]?.ownerId === owner.id).length;
+        if (payer?.careerId === 'programmer' || payer?.careerId === 'astronaut') return 0;
+        const ownedUtils = UTILITY_TILE_IDS.filter((id) => s.properties[id]?.ownerId === owner.id).length;
         rent = diceSum * (ownedUtils >= 2 ? 1000 : 400);
       } else if (tile.type === 'property' && tile.rent) {
         if (prop.houses === 0) {
@@ -3269,13 +3311,11 @@ export const useGameStore = create<GameState>((set, get) => {
         }
       }
 
-      // Owner Career Buffs
       if (prop.houses > 0) {
         if (owner.careerId === 'hotel_tycoon' || owner.careerId === 'muaythai') rent = Math.round(rent * 1.2);
         else if (owner.careerId === 'architect') rent = Math.round(rent * 1.15);
       }
 
-      // Payer Career Discounts
       if (payer?.careerId === 'influencer') rent = Math.round(rent * 0.7);
       else if (payer?.careerId === 'lawyer' || payer?.careerId === 'detective') rent = Math.round(rent * 0.75);
       else if (
@@ -3288,7 +3328,7 @@ export const useGameStore = create<GameState>((set, get) => {
       } else if (payer?.careerId === 'whitehat') {
         rent = Math.round(rent * 0.85);
       } else if (payer?.careerId === 'live_seller') rent = Math.round(rent * 0.9);
-      else if (payer?.careerId === 'tuktuk_driver' && (tile.id === 37 || tile.id === 39 || tile.type === 'station')) {
+      else if (payer?.careerId === 'tuktuk_driver' && (tile.id === 46 || tile.id === 47 || tile.type === 'station')) {
         rent = Math.round(rent * 0.6);
       }
 
@@ -3303,7 +3343,7 @@ export const useGameStore = create<GameState>((set, get) => {
         if (matchTile || matchGroup) rent = Math.round(rent * s.activeFestival.rentMultiplier);
       }
 
-      if (s.activePolicy?.partyId === 'mookata') {
+      if (s.activePolicy?.effectType === 'rent_discount') {
         rent = Math.round(rent * 0.8);
       }
 

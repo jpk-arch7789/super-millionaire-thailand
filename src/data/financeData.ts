@@ -24,13 +24,84 @@ export interface StockConfig {
   sector: string;
 }
 
+export type BusinessCategory = 'food' | 'service' | 'tech' | 'tycoon';
+
 export interface BusinessConfig {
   id: string;
   name: string;
   emoji: string;
+  category: BusinessCategory;
   cost: number;
   incomePerLap: number;
   description: string;
+}
+
+export interface BankLoanRule {
+  interestRate: number;
+  termRounds: number;
+  minCreditScore: number;
+  maxMultiplier: number; // multiplier on netWorth loan cap
+  collectionLabel: string;
+  collectionDesc: string;
+}
+
+export function getBankLoanRule(tier: BankTier): BankLoanRule {
+  switch (tier) {
+    case 'safe':
+      return {
+        interestRate: 0.06,
+        termRounds: 7,
+        minCreditScore: 650,
+        maxMultiplier: 1.0,
+        collectionLabel: '🛡️ ทวงสุภาพ (7 รอบ)',
+        collectionDesc: 'แจ้งเตือนก่อนครบกำหนดแล้วหักคืนปกติ (ต้องเครดิต ≥ 650)',
+      };
+    case 'steady':
+      return {
+        interestRate: 0.1,
+        termRounds: 5,
+        minCreditScore: 450,
+        maxMultiplier: 1.1,
+        collectionLabel: '📞 โทรจิก+อายัดปันผล (5 รอบ)',
+        collectionDesc: 'เบี้ยวหนี้โดนเบี้ยปรับ +20% & อายัดปันผลธุรกิจ 1 รอบ (เครดิต ≥ 450)',
+      };
+    case 'fintech':
+      return {
+        interestRate: 0.16,
+        termRounds: 4,
+        minCreditScore: 300,
+        maxMultiplier: 1.35,
+        collectionLabel: '📢 ประจาน+ดูดเงินฝาก (4 รอบ)',
+        collectionDesc: 'ประกาศทวงหนี้ทั้งห้อง & ดูดเงินฝากจากธนาคารอื่นมาหักทันที!',
+      };
+    case 'extreme':
+      return {
+        interestRate: 0.25,
+        termRounds: 3,
+        minCreditScore: 0,
+        maxMultiplier: 1.6,
+        collectionLabel: '🕶️ ชายชุดดำสายโหด (3 รอบ)',
+        collectionDesc: 'กู้ง่ายแม้ติดแบล็กลิสต์! เบี้ยวหนี้โดนยึดโฉนดสุ่ม 1 แปลง หรือส่งเข้าคุก!',
+      };
+  }
+}
+
+export function getCreditGrade(score = 700): {
+  grade: 'AAA' | 'A' | 'B' | 'BLACKLIST';
+  label: string;
+  colorClass: string;
+  badgeBg: string;
+} {
+  if (score >= 800) {
+    return { grade: 'AAA', label: '🌟 AAA ดีเยี่ยม (+20% วงเงิน, ลดดอก 2%)', colorClass: 'text-emerald-700', badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
+  }
+  if (score >= 650) {
+    return { grade: 'A', label: '✅ A เครดิตดี (กู้ได้ทุกธนาคาร)', colorClass: 'text-sky-700', badgeBg: 'bg-sky-100 text-sky-800 border-sky-300' };
+  }
+  if (score >= 450) {
+    return { grade: 'B', label: '⚠️ B เฝ้าระวัง (ธนาคารรัฐไม่อนุมัติ)', colorClass: 'text-amber-700', badgeBg: 'bg-amber-100 text-amber-800 border-amber-300' };
+  }
+  return { grade: 'BLACKLIST', label: '🚫 ติดแบล็กลิสต์บูโร (กู้ได้แค่ฟินเทค/นอกระบบ)', colorClass: 'text-rose-700', badgeBg: 'bg-rose-100 text-rose-800 border-rose-300' };
 }
 
 // 30 FICTIONAL THAI & GLOBAL BANKS (4 Risk Tiers)
@@ -114,8 +185,41 @@ export const STOCKS: StockConfig[] = [
 ];
 
 export const BUSINESSES: BusinessConfig[] = [
-  { id: 'boba_shop', name: 'แฟรนไชส์ชานมไข่มุก', emoji: '🧋', cost: 15000, incomePerLap: 3500, description: 'รับกำไร +3.5K ทุกครั้งที่ผ่าน START' },
-  { id: 'mookata', name: 'ร้านหมูกระทะบุฟเฟต์', emoji: '🥓', cost: 30000, incomePerLap: 7500, description: 'รับกำไร +7.5K ทุกครั้งที่ผ่าน START' },
-  { id: 'tour_co', name: 'บริษัททัวร์เที่ยวทั่วไทย', emoji: '🚐', cost: 50000, incomePerLap: 13000, description: 'รับกำไร +13K ทุกครั้งที่ผ่าน START' },
-  { id: 'ai_startup', name: 'สตาร์ทอัพแอป AI ยูนิคอร์น', emoji: '🚀', cost: 80000, incomePerLap: 22000, description: 'รับกำไรจุกๆ +22K ทุกครั้งที่ผ่าน START' },
+  // 🍜 FOOD & CAFE (8)
+  { id: 'mooping', name: 'รถเข็นหมูปิ้งนมสด', emoji: '🍢', category: 'food', cost: 10000, incomePerLap: 2400, description: 'ทุนต่ำคืนทุนไว +2.4K/รอบ' },
+  { id: 'boba_shop', name: 'แฟรนไชส์ชานมไข่มุก', emoji: '🧋', category: 'food', cost: 15000, incomePerLap: 3600, description: 'ขวัญใจวัยรุ่น +3.6K/รอบ' },
+  { id: 'cat_cafe', name: 'คาเฟ่แมว & เบเกอรี่', emoji: '🐱', category: 'food', cost: 22000, incomePerLap: 5400, description: 'ทาสแมวแน่นร้าน +5.4K/รอบ' },
+  { id: 'mookata', name: 'ร้านหมูกระทะบุฟเฟต์', emoji: '🥓', category: 'food', cost: 30000, incomePerLap: 7500, description: 'คิวยาวทุกเย็น +7.5K/รอบ' },
+  { id: 'mala_pot', name: 'หมาล่าสายพาน 24 ชม.', emoji: '🍲', category: 'food', cost: 36000, incomePerLap: 9000, description: 'ไม้ละ 5 บาทแต่กำไรปัง +9K/รอบ' },
+  { id: 'craft_coffee', name: 'โรงคั่วกาแฟสเปเชียลตี้', emoji: '☕', category: 'food', cost: 45000, incomePerLap: 11500, description: 'ขายส่งคาเฟ่ทั่วไทย +11.5K/รอบ' },
+  { id: 'omakase', name: 'ร้านโอมากาเสะพรีเมียม', emoji: '🍣', category: 'food', cost: 65000, incomePerLap: 16500, description: 'จองข้ามเดือน +16.5K/รอบ' },
+  { id: 'cloud_kitchen', name: 'เครือครัวกลางเดลิเวอรี', emoji: '🍱', category: 'food', cost: 85000, incomePerLap: 22000, description: 'ออเดอร์เด้งทั้งวัน +22K/รอบ' },
+
+  // 🛍️ SERVICE & LIFESTYLE (8)
+  { id: 'laundry_24', name: 'ร้านซักอบรีดหยอดเหรียญ', emoji: '🧺', category: 'service', cost: 18000, incomePerLap: 4500, description: 'เสือนอนกิน 24 ชม. +4.5K/รอบ' },
+  { id: 'pet_hotel', name: 'โรงแรมหมาแมว VIP', emoji: '🐾', category: 'service', cost: 26000, incomePerLap: 6500, description: 'รับฝากสัตว์เลี้ยงหรู +6.5K/รอบ' },
+  { id: 'barber_club', name: 'บาร์เบอร์ & สปาผมหรู', emoji: '💈', category: 'service', cost: 32000, incomePerLap: 8000, description: 'คิวเต็มทุกสัปดาห์ +8K/รอบ' },
+  { id: 'muaythai_gym', name: 'ค่ายมวยไทยฟิตเนส', emoji: '🥊', category: 'service', cost: 42000, incomePerLap: 10800, description: 'ต่างชาติแห่สมัครเรียน +10.8K/รอบ' },
+  { id: 'tour_co', name: 'บริษัททัวร์เที่ยวทั่วไทย', emoji: '🚐', category: 'service', cost: 50000, incomePerLap: 13000, description: 'ทัวร์ลงไม่ขาดสาย +13K/รอบ' },
+  { id: 'beauty_clinic', name: 'คลินิกเสริมความงาม', emoji: '✨', category: 'service', cost: 72000, incomePerLap: 18500, description: 'ลูกค้าเหมาคอร์สจุกๆ +18.5K/รอบ' },
+  { id: 'boutique_hotel', name: 'โรงแรมบูทีคริมทะเล', emoji: '🏨', category: 'service', cost: 95000, incomePerLap: 24500, description: 'เต็มทุกเทศกาล +24.5K/รอบ' },
+  { id: 'golf_club', name: 'สนามกอล์ฟ & คันทรีคลับ', emoji: '⛳', category: 'service', cost: 130000, incomePerLap: 34000, description: 'ค่าสมาชิกสุดหรู +34K/รอบ' },
+
+  // 💻 TECH & DIGITAL (7)
+  { id: 'youtube_ch', name: 'ช่องยูทูบ & ติ๊กต็อกดัง', emoji: '🎬', category: 'tech', cost: 20000, incomePerLap: 5000, description: 'รับสปอนเซอร์รัวๆ +5K/รอบ' },
+  { id: 'esport_team', name: 'สโมสรอีสปอร์ตมืออาชีพ', emoji: '🎮', category: 'tech', cost: 38000, incomePerLap: 9800, description: 'คว้าแชมป์รับเงินรางวัล +9.8K/รอบ' },
+  { id: 'indie_game', name: 'สตูดิโอสร้างเกมมือถือ', emoji: '📱', category: 'tech', cost: 55000, incomePerLap: 14500, description: 'ยอดเติมเกมพุ่ง +14.5K/รอบ' },
+  { id: 'delivery_app', name: 'แอปส่งอาหารไรเดอร์ด่วน', emoji: '🛵', category: 'tech', cost: 75000, incomePerLap: 19500, description: 'กินค่า GP ทุกออเดอร์ +19.5K/รอบ' },
+  { id: 'ai_startup', name: 'สตาร์ทอัพแอป AI ยูนิคอร์น', emoji: '🤖', category: 'tech', cost: 90000, incomePerLap: 24000, description: 'AI ทำเงินอัตโนมัติ +24K/รอบ' },
+  { id: 'ev_factory', name: 'โรงงานแบตเตอรี่ EV', emoji: '🔋', category: 'tech', cost: 120000, incomePerLap: 32000, description: 'พลังงานสะอาดมาแรง +32K/รอบ' },
+  { id: 'data_center', name: 'ศูนย์ข้อมูล Data Center', emoji: '🖥️', category: 'tech', cost: 150000, incomePerLap: 40000, description: 'ค่าเช่าคลาวด์มหาศาล +40K/รอบ' },
+
+  // 👑 TYCOON EMPIRE (7)
+  { id: 'durian_export', name: 'โกดังส่งออกทุเรียน', emoji: '🍈', category: 'tycoon', cost: 60000, incomePerLap: 16000, description: 'ส่งออกตู้คอนเทนเนอร์ +16K/รอบ' },
+  { id: 'tpop_label', name: 'ค่ายเพลง T-Pop ระดับโลก', emoji: '🎤', category: 'tycoon', cost: 80000, incomePerLap: 21500, description: 'ทัวร์คอนเสิร์ตขายหมด +21.5K/รอบ' },
+  { id: 'solar_farm', name: 'ฟาร์มโซลาร์เซลล์ยักษ์', emoji: '☀️', category: 'tycoon', cost: 105000, incomePerLap: 28000, description: 'ขายไฟให้การไฟฟ้า +28K/รอบ' },
+  { id: 'shopping_mall', name: 'ศูนย์การค้าใจกลางเมือง', emoji: '🏬', category: 'tycoon', cost: 140000, incomePerLap: 37500, description: 'เก็บค่าเช่าร้านค้า +37.5K/รอบ' },
+  { id: 'airline_co', name: 'สายการบินโลว์คอสต์', emoji: '✈️', category: 'tycoon', cost: 180000, incomePerLap: 49000, description: 'บินเต็มทุกไฟลต์ +49K/รอบ' },
+  { id: 'private_island', name: 'รีสอร์ตเกาะส่วนตัว 7 ดาว', emoji: '🏝️', category: 'tycoon', cost: 220000, incomePerLap: 62000, description: 'มหาเศรษฐีทั่วโลกแห่พัก +62K/รอบ' },
+  { id: 'space_tourism', name: 'บริษัททัวร์อวกาศ', emoji: '🚀', category: 'tycoon', cost: 280000, incomePerLap: 80000, description: 'พาทัวร์ดวงจันทร์ +80K/รอบ!' },
 ];

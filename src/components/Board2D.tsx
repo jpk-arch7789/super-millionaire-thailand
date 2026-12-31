@@ -1,25 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BOARD_TILES } from '../data/boardData';
+import { getBoardTiles } from '../data/boardData';
+import { getMapById } from '../data/mapsData';
 import { useGameStore } from '../store/gameStore';
 import { fmtBaht } from '../utils/format';
 import { ChibiAvatar } from './ChibiAvatar';
 import { Dice2D } from './Dice2D';
 
-const BOARD_PX = 860;
+const BOARD_PX = 960;
+const GRID_DIM = 13;
 
-// Map tile ID (0..39) to 1-based CSS Grid (col, row) on an 11x11 straight board
+// Map tile ID (0..47) to 1-based CSS Grid (col, row) on a 13x13 straight 48-tile board
 function getTileGridPos(id: number): { col: number; row: number } {
-  if (id === 0) return { col: 11, row: 11 };
-  if (id > 0 && id < 10) return { col: 11 - id, row: 11 };
-  if (id === 10) return { col: 1, row: 11 };
-  if (id > 10 && id < 20) return { col: 1, row: 11 - (id - 10) };
-  if (id === 20) return { col: 1, row: 1 };
-  if (id > 20 && id < 30) return { col: 1 + (id - 20), row: 1 };
-  if (id === 30) return { col: 11, row: 1 };
-  return { col: 11, row: 1 + (id - 30) };
+  if (id === 0) return { col: 13, row: 13 };
+  if (id > 0 && id < 12) return { col: 13 - id, row: 13 };
+  if (id === 12) return { col: 1, row: 13 };
+  if (id > 12 && id < 24) return { col: 1, row: 13 - (id - 12) };
+  if (id === 24) return { col: 1, row: 1 };
+  if (id > 24 && id < 36) return { col: 1 + (id - 24), row: 1 };
+  if (id === 36) return { col: 13, row: 1 };
+  return { col: 13, row: 1 + (id - 36) };
 }
 
 export const Board2D: React.FC = () => {
+  const rules = useGameStore((s) => s.rules);
   const properties = useGameStore((s) => s.properties);
   const players = useGameStore((s) => s.players);
   const currentPlayerIndex = useGameStore((s) => s.currentPlayerIndex);
@@ -29,6 +32,9 @@ export const Board2D: React.FC = () => {
   const boardCommand = useGameStore((s) => s.boardCommand);
   const autoFollow = useGameStore((s) => s.autoFollow);
   const setSelectedTileId = useGameStore((s) => s.setSelectedTileId);
+
+  const tiles = useMemo(() => getBoardTiles(rules.mapId), [rules.mapId]);
+  const mapCfg = useMemo(() => getMapById(rules.mapId), [rules.mapId]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.48 });
@@ -43,8 +49,8 @@ export const Board2D: React.FC = () => {
     const el = containerRef.current;
     if (!el) return { x: 0, y: 0, scale: 0.48 };
     const rect = el.getBoundingClientRect();
-    const padX = 16;
-    const padY = 175; // clean breathing room for top player bar & bottom roll dock
+    const padX = 12;
+    const padY = 125; // extra room now that HUD is ultra-clean!
     const availW = Math.max(240, rect.width - padX);
     const availH = Math.max(240, rect.height - padY);
     const scale = Math.min(availW / BOARD_PX, availH / BOARD_PX, 1.0);
@@ -58,8 +64,8 @@ export const Board2D: React.FC = () => {
     const targetScale = zoomScale ?? (isSmallPhone ? 0.92 : 1.05);
 
     const { col, row } = getTileGridPos(tileId);
-    const normX = (col - 0.5) / 11 - 0.5;
-    const normY = (row - 0.5) / 11 - 0.5;
+    const normX = (col - 0.5) / GRID_DIM - 0.5;
+    const normY = (row - 0.5) / GRID_DIM - 0.5;
     const tileX = normX * (BOARD_PX - 28);
     const tileY = normY * (BOARD_PX - 28);
 
@@ -222,11 +228,17 @@ export const Board2D: React.FC = () => {
         }}
         className="relative shrink-0 rounded-[32px] bg-gradient-to-br from-[#38BDF8] via-[#2563EB] to-[#1D4ED8] p-3.5 shadow-[0_14px_0_#1E3A8A,0_28px_60px_rgba(15,23,42,0.45)] border-[5px] border-white"
       >
-        {/* Inner 11x11 Straight Grid */}
-        <div className="w-full h-full grid grid-cols-11 grid-rows-11 gap-[4px] bg-sky-200/90 p-1 rounded-[22px] relative shadow-inner">
+        {/* Inner 13x13 Straight Grid (48 Tiles!) */}
+        <div
+          style={{
+            gridTemplateColumns: 'repeat(13, minmax(0, 1fr))',
+            gridTemplateRows: 'repeat(13, minmax(0, 1fr))',
+          }}
+          className="w-full h-full grid gap-[3px] bg-sky-200/90 p-1 rounded-[22px] relative shadow-inner"
+        >
           {/* Clean, Bright Center Park & 2D Dice Tray */}
           <div
-            style={{ gridColumn: '2 / 11', gridRow: '2 / 11' }}
+            style={{ gridColumn: '2 / 13', gridRow: '2 / 13' }}
             className="bg-[radial-gradient(circle_at_center,#FFFDF7_0%,#ECFDF5_60%,#DBEAFE_100%)] rounded-2xl relative flex flex-col items-center justify-center gap-4 p-6 overflow-hidden border-2 border-white shadow-inner"
           >
             {/* Cute corner illustrations */}
@@ -242,7 +254,7 @@ export const Board2D: React.FC = () => {
                 ซุปเปอร์เศรษฐี
               </h2>
               <div className="inline-block px-4 py-1 mt-1.5 rounded-full bg-amber-400 text-slate-950 text-xs font-black shadow border-2 border-white">
-                🇹🇭 ท่องเที่ยวทั่วไทย
+                {mapCfg.emoji} {mapCfg.name} • 48 ช่อง
               </div>
             </div>
 
@@ -266,8 +278,8 @@ export const Board2D: React.FC = () => {
             </div>
           </div>
 
-          {/* 40 Super Clear, Kid-Friendly Straight Tiles */}
-          {BOARD_TILES.map((tile) => {
+          {/* 48 Super Clear, Kid-Friendly Straight Tiles */}
+          {tiles.map((tile) => {
             const { col, row } = getTileGridPos(tile.id);
             const prop = properties[tile.id];
             const ownerColor = prop?.ownerId ? playerColorMap[prop.ownerId] : null;
@@ -370,8 +382,8 @@ export const Board2D: React.FC = () => {
             const slot = Math.max(0, sameTile.findIndex((o) => o.id === p.id));
             const isActive = idx === currentPlayerIndex;
 
-            const centerLeftPct = ((col - 0.5) / 11) * 100;
-            const centerTopPct = ((row - 0.5) / 11) * 100;
+            const centerLeftPct = ((col - 0.5) / GRID_DIM) * 100;
+            const centerTopPct = ((row - 0.5) / GRID_DIM) * 100;
 
             const offsetAngle = (slot / Math.max(1, sameTile.length)) * Math.PI * 2 - Math.PI / 4;
             const offsetPx = sameTile.length > 1 ? 11 : 0;

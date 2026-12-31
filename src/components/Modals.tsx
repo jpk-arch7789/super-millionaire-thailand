@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Building2, Handshake, Landmark, ScrollText, Sparkles, X } from 'lucide-react';
-import { BOARD_TILES, getGroupTileIds } from '../data/boardData';
+import { getBoardTiles, getGroupTileIds } from '../data/boardData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import { useGameStore } from '../store/gameStore';
+import { fmtBaht } from '../utils/format';
 import { sound } from '../utils/sound';
 
-const fmt = (n: number) => `${n.toLocaleString('th-TH')}฿`;
+const fmt = (n: number) => fmtBaht(n);
+const getTiles = () => getBoardTiles(useGameStore.getState().rules.mapId);
 
 export const PurchaseModal: React.FC = () => {
   const pendingPurchase = useGameStore((s) => s.pendingPurchase);
@@ -17,7 +19,7 @@ export const PurchaseModal: React.FC = () => {
   const skipPurchase = useGameStore((s) => s.skipPurchase);
 
   if (!pendingPurchase) return null;
-  const tile = BOARD_TILES[pendingPurchase.tileId];
+  const tile = getTiles()[pendingPurchase.tileId];
   const player = players[currentPlayerIndex];
   if (!tile || !player || player.isAI) return null;
   // In online mode, ONLY the player whose turn it is can see & click the purchase modal!
@@ -90,7 +92,7 @@ export const BuildPromptModal: React.FC = () => {
   const skipBuildPrompt = useGameStore((s) => s.skipBuildPrompt);
 
   if (!pendingBuild) return null;
-  const tile = BOARD_TILES[pendingBuild.tileId];
+  const tile = getTiles()[pendingBuild.tileId];
   const prop = properties[pendingBuild.tileId];
   const player = players[currentPlayerIndex];
   if (!tile || !prop || !player || player.isAI) return null;
@@ -426,7 +428,7 @@ export const TileDeedModal: React.FC = () => {
   const getBuildCost = useGameStore((s) => s.getBuildCost);
 
   if (selectedTileId === null) return null;
-  const tile = BOARD_TILES[selectedTileId];
+  const tile = getTiles()[selectedTileId];
   const prop = properties[selectedTileId];
   const currentPlayer = players[currentPlayerIndex];
   const owner = prop?.ownerId ? players.find((p) => p.id === prop.ownerId) : null;
@@ -439,7 +441,7 @@ export const TileDeedModal: React.FC = () => {
     tile.colorGroup && currentPlayer
       ? getGroupTileIds(tile.colorGroup)
           .filter((id) => properties[id]?.ownerId !== currentPlayer.id)
-          .map((id) => BOARD_TILES[id]?.shortName)
+          .map((id) => getTiles()[id]?.shortName)
           .filter(Boolean)
       : [];
   const buildCost = currentPlayer ? getBuildCost(tile.id, currentPlayer.id) : tile.houseCost || 0;
@@ -677,7 +679,7 @@ export const DeedsWalletModal: React.FC<{ open: boolean; onClose: () => void }> 
       : players[currentPlayerIndex];
   if (!player) return null;
 
-  const myTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === player.id);
+  const myTiles = getTiles().filter((t) => properties[t.id]?.ownerId === player.id);
 
   return (
     <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={onClose}>
@@ -847,8 +849,8 @@ export const TradeModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
   if (!open || !currentPlayer) return null;
 
   const effectiveTarget = targetId || others[0]?.id || '';
-  const myTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === currentPlayer.id && (properties[t.id]?.houses ?? 0) === 0);
-  const theirTiles = BOARD_TILES.filter((t) => properties[t.id]?.ownerId === effectiveTarget && (properties[t.id]?.houses ?? 0) === 0);
+  const myTiles = getTiles().filter((t) => properties[t.id]?.ownerId === currentPlayer.id && (properties[t.id]?.houses ?? 0) === 0);
+  const theirTiles = getTiles().filter((t) => properties[t.id]?.ownerId === effectiveTarget && (properties[t.id]?.houses ?? 0) === 0);
 
   const toggleId = (arr: number[], setArr: React.Dispatch<React.SetStateAction<number[]>>, id: number) => {
     setArr(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
@@ -867,8 +869,8 @@ export const TradeModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     // If target is AI, auto-evaluate fairly
     const targetPlayer = players.find((p) => p.id === effectiveTarget);
     if (targetPlayer?.isAI) {
-      const giveVal = offerCash + offerTiles.reduce((acc, id) => acc + (BOARD_TILES[id]?.price ?? 0), 0);
-      const getVal = requestCash + requestTiles.reduce((acc, id) => acc + (BOARD_TILES[id]?.price ?? 0), 0);
+      const giveVal = offerCash + offerTiles.reduce((acc, id) => acc + (getTiles()[id]?.price ?? 0), 0);
+      const getVal = requestCash + requestTiles.reduce((acc, id) => acc + (getTiles()[id]?.price ?? 0), 0);
       setTimeout(() => respondTrade(giveVal >= getVal * 0.9), 400);
     }
     onClose();

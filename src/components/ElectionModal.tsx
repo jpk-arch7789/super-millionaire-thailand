@@ -16,14 +16,13 @@ export const ElectionModal: React.FC = () => {
   const resolveElection = useGameStore((s) => s.resolveElection);
   const closeElectionResult = useGameStore((s) => s.closeElectionResult);
 
-  const [votes, setVotes] = useState<Record<string, number>>({
-    mookata: 0,
-    travel: 0,
-    fintech: 0,
-    tycoon: 0,
-  });
+  const [votes, setVotes] = useState<Record<string, number>>({});
   const [bribePartyId, setBribePartyId] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SEC);
+
+  const candidates = (election?.candidatePartyIds || ELECTION_PARTIES.slice(0, 6).map((p) => p.id))
+    .map((id) => getElectionParty(id))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
 
   // Identify who is currently voting on this device
   const currentVoter = election
@@ -37,7 +36,7 @@ export const ElectionModal: React.FC = () => {
   // Reset local form when a new election starts or local pass-and-play switches voter
   useEffect(() => {
     if (election?.status === 'voting') {
-      setVotes({ mookata: 0, travel: 0, fintech: 0, tycoon: 0 });
+      setVotes({});
       setBribePartyId(null);
       setSecondsLeft(COUNTDOWN_SEC);
     }
@@ -67,11 +66,11 @@ export const ElectionModal: React.FC = () => {
   useEffect(() => {
     if (!election || election.status !== 'voting' || alreadyVoted || !currentVoter?.autoPlay) return;
     const t = window.setTimeout(() => {
-      const rp = ELECTION_PARTIES[Math.floor(Math.random() * ELECTION_PARTIES.length)];
+      const rp = candidates[Math.floor(Math.random() * candidates.length)] || ELECTION_PARTIES[0];
       submitElectionBallot({ [rp.id]: 10 }, Math.random() < 0.6 ? rp.id : null);
     }, 900);
     return () => window.clearTimeout(t);
-  }, [election, alreadyVoted, currentVoter, submitElectionBallot]);
+  }, [election, alreadyVoted, currentVoter, candidates, submitElectionBallot]);
 
   if (!election) return null;
 
@@ -140,9 +139,9 @@ export const ElectionModal: React.FC = () => {
                 </span>
               </div>
 
-              {/* 4 Party Cards */}
-              <div className="p-3 overflow-y-auto overscroll-contain space-y-2.5 flex-1">
-                {ELECTION_PARTIES.map((party) => {
+              {/* 6 Nominated Candidate Party Cards (out of 20 Parties!) */}
+              <div className="p-3 overflow-y-auto overscroll-contain space-y-2 flex-1">
+                {candidates.map((party) => {
                   const v = votes[party.id] || 0;
                   const tookBribeHere = bribePartyId === party.id;
 
@@ -270,7 +269,7 @@ export const ElectionModal: React.FC = () => {
           {/* Vote Tally Bars */}
           <div className="space-y-1.5 bg-slate-50 rounded-2xl p-3 border border-slate-200">
             <div className="font-black text-slate-700 mb-1">📊 คะแนนรวม (ผู้เล่น + เสียงประชาชน 20 โหวต)</div>
-            {ELECTION_PARTIES.map((p) => {
+            {candidates.map((p) => {
               const score = totals[p.id] || 0;
               const pct = Math.round((score / maxVotes) * 100);
               const isWin = p.id === election.winnerPartyId;

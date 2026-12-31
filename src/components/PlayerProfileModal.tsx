@@ -1,8 +1,8 @@
 import React from 'react';
 import { Bot, Briefcase, Landmark, MapPin, Store, TrendingUp, X } from 'lucide-react';
-import { BOARD_TILES } from '../data/boardData';
+import { getBoardTiles } from '../data/boardData';
 import { getCareerById } from '../data/careersData';
-import { BANKS, BUSINESSES, STOCKS } from '../data/financeData';
+import { BANKS, BUSINESSES, getCreditGrade, STOCKS } from '../data/financeData';
 import { REGIONAL_TREASURES } from '../data/treasuresData';
 import { useGameStore } from '../store/gameStore';
 import { fmtBaht } from '../utils/format';
@@ -15,6 +15,7 @@ export const PlayerProfileModal: React.FC<{
   onClose: () => void;
 }> = ({ playerId, onClose }) => {
   const players = useGameStore((s) => s.players);
+  const rules = useGameStore((s) => s.rules);
   const properties = useGameStore((s) => s.properties);
   const banksState = useGameStore((s) => s.banksState);
   const stocksState = useGameStore((s) => s.stocksState);
@@ -32,7 +33,9 @@ export const PlayerProfileModal: React.FC<{
 
   const career = getCareerById(player.careerId);
   const netWorth = getPlayerNetWorth(player.id);
-  const currentTile = BOARD_TILES[player.position];
+  const currentTile = getBoardTiles(rules.mapId)[player.position];
+  const creditScore = player.creditScore ?? 700;
+  const creditInfo = getCreditGrade(creditScore);
 
   const isMe =
     !player.isAI &&
@@ -108,7 +111,7 @@ export const PlayerProfileModal: React.FC<{
                 )}
               </div>
               <div className="text-[11px] opacity-95 flex items-center gap-1">
-                <MapPin className="w-3 h-3" /> ตอนนี้อยู่ที่: <b>{currentTile?.shortName || 'START'}</b>
+                <MapPin className="w-3 h-3" /> ตอนนี้อยู่ที่: <b>{currentTile?.shortName || 'START'}</b> • 📊 บูโร <b>{creditScore} ({creditInfo.grade})</b>
               </div>
             </div>
           </div>

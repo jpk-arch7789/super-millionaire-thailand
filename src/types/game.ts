@@ -41,6 +41,16 @@ export interface BoardTile {
 
 export type TokenStyle = 'tuktuk' | 'elephant' | 'longtail' | 'chada' | 'coconut' | 'star';
 
+export interface BankLoanRecord {
+  id: string;
+  bankId: string;
+  bankName: string;
+  bankTier: 'safe' | 'steady' | 'fintech' | 'extreme';
+  principal: number;
+  interestRate: number;
+  roundsLeft: number;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -55,6 +65,9 @@ export interface Player {
   cash: number;
   loan: number;
   loanRoundsLeft: number;
+  bankLoans?: BankLoanRecord[];
+  creditScore?: number; // 300..900 (starts 700)
+  dividendFrozenRounds?: number;
   inJail: boolean;
   jailTurns: number;
   getOutOfJailCards: number;
@@ -179,17 +192,31 @@ export interface ElectionOutcomeItem {
 export interface ElectionState {
   status: 'voting' | 'result';
   startedAt: number;
+  candidatePartyIds: string[];
   ballots: Record<string, ElectionBallot>; // playerId -> ballot
   winnerPartyId?: string;
   totals?: Record<string, number>;
   outcomes?: ElectionOutcomeItem[];
 }
 
+export type PolicyEffectType =
+  | 'rent_discount'
+  | 'start_bonus'
+  | 'deposit_bonus'
+  | 'build_discount'
+  | 'tax_free'
+  | 'business_bonus'
+  | 'stock_discount'
+  | 'bail_free'
+  | 'credit_boost'
+  | 'pot_bonus';
+
 export interface ActivePolicy {
-  partyId: 'mookata' | 'travel' | 'fintech' | 'tycoon';
+  partyId: string;
   name: string;
   emoji: string;
   description: string;
+  effectType: PolicyEffectType;
   turnsRemaining: number;
 }
 
@@ -208,24 +235,6 @@ export interface KangGameState {
   payoutSummary: string[];
 }
 
-export type HiLoBetType = 'high' | 'low' | 'eleven' | 'triple' | '1' | '2' | '3' | '4' | '5' | '6';
-
-export interface HiLoBet {
-  playerId: string;
-  betType: HiLoBetType;
-  amount: number; // minimum 10,000
-}
-
-export interface HiLoState {
-  round: number; // 1..3
-  maxRounds: number; // 3
-  status: 'betting' | 'rolling' | 'round_result' | 'summary';
-  bets: Record<string, HiLoBet>; // playerId -> bet for current round
-  dice: [number, number, number];
-  cumulativeNet: Record<string, number>; // playerId -> total won/lost across 3 rounds
-  roundLog: string[];
-}
-
 export interface EndgameVoteState {
   turnMilestone: number;
   votes: Record<string, 'end' | 'continue'>;
@@ -233,6 +242,7 @@ export interface EndgameVoteState {
 }
 
 export interface GameRules {
+  mapId: string;
   startingCash: number;
   freeParkingJackpot: boolean;
   enableTreasures: boolean;
@@ -241,5 +251,4 @@ export interface GameRules {
   allowBuildWithoutMonopoly: boolean;
   enableElection: boolean;
   enableKangMinigame: boolean;
-  enableHiLoMinigame: boolean;
 }
